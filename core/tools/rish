@@ -1,0 +1,29 @@
+#!/system/bin/sh
+BASEDIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd || dirname "$0")"
+FILES_DIR="$(cd "$BASEDIR/../.." 2>/dev/null && pwd || echo "${HOME:-/data/user/0/com.qw.ide/files}")"
+DEX=""
+for d in "$BASEDIR" "$BASEDIR/../share/rish" "$PREFIX/share/rish" "$PREFIX/../runtime/bin" "$FILES_DIR/runtime/bin" "/data/user/0/com.qw.ide/files/runtime/bin" "/data/data/com.qw.ide/files/runtime/bin" "/data/user/0/com.qw.dev/files/runtime/bin" "/data/data/com.qw.dev/files/runtime/bin"; do
+  if [ -f "$d/rish_shizuku.dex" ]; then
+    DEX="$d/rish_shizuku.dex"
+    break
+  fi
+done
+if [ -z "$DEX" ]; then
+  echo "rish: rish_shizuku.dex not found" >&2
+  exit 1
+fi
+SDK=$(/system/bin/getprop ro.build.version.sdk 2>/dev/null || echo 0)
+if [ "$SDK" -ge 34 ] && [ -w "$DEX" ]; then
+  chmod 400 "$DEX" 2>/dev/null || true
+fi
+if [ -z "$RISH_APPLICATION_ID" ]; then
+  if [ -n "$QWEN_ANDROID_PKG" ]; then
+    export RISH_APPLICATION_ID="$QWEN_ANDROID_PKG"
+  else
+    case "$FILES_DIR" in
+      */com.qw.dev/files*) export RISH_APPLICATION_ID="com.qw.dev" ;;
+      *) export RISH_APPLICATION_ID="com.qw.ide" ;;
+    esac
+  fi
+fi
+exec env -u LD_PRELOAD -u LD_LIBRARY_PATH /system/bin/app_process -Djava.class.path="$DEX" /system/bin --nice-name=rish rikka.shizuku.shell.ShizukuShellLoader "$@"

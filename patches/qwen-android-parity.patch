@@ -1,0 +1,795 @@
+diff --git a/packages/web-shell/client/browser-turn-notifications.tsx b/packages/web-shell/client/browser-turn-notifications.tsx
+index 3beb4a04..619c5e85 100644
+--- a/packages/web-shell/client/browser-turn-notifications.tsx
++++ b/packages/web-shell/client/browser-turn-notifications.tsx
+@@ -12,6 +12,7 @@ import {
+   type ReactNode,
+ } from 'react';
+ import { notificationExcerpt } from './notification-text';
++import { getAndroidPlatform } from './utils/androidPlatform';
+ import { getTranslator, loadLanguage, type WebShellLanguage } from './i18n';
+ import {
+   BrowserNotificationSettingsContext,
+@@ -55,6 +56,7 @@ interface BrowserTurnNotificationsProps {
+ }
+ 
+ function permission(): Permission {
++  if (getAndroidPlatform()?.postNotification) return 'granted';
+   return window.isSecureContext && typeof window.Notification === 'function'
+     ? window.Notification.permission
+     : 'unavailable';
+@@ -278,21 +280,29 @@ function StandaloneNotifications({
+             ? ''
+             : notificationExcerpt(turn.responseText ?? '', 120);
+         const status = t(`browserNotifications.${turn.outcome}`);
+-        const notification = new window.Notification(
+-          title ? `${appName} · ${title}` : appName,
+-          {
+-            body: [
+-              status,
+-              prompt && t('browserNotifications.prompt', { text: prompt }),
+-              excerpt && t('browserNotifications.reply', { text: excerpt }),
+-            ]
+-              .filter(Boolean)
+-              .join('\n'),
+-            icon: options?.iconUrl?.trim() || NOTIFICATION_ICON_URL,
+-            tag,
+-            ...{ renotify: false },
+-          },
+-        );
++        const notifTitle = title ? `${appName} · ${title}` : appName;
++        const notifBody = [
++          status,
++          prompt && t('browserNotifications.prompt', { text: prompt }),
++          excerpt && t('browserNotifications.reply', { text: excerpt }),
++        ]
++          .filter(Boolean)
++          .join('\n');
++        const androidPost = getAndroidPlatform()?.postNotification;
++        if (androidPost) {
++          try {
++            androidPost(notifTitle, notifBody);
++          } catch {
++            if (mounted.current) setError(true);
++          }
++          return;
++        }
++        const notification = new window.Notification(notifTitle, {
++          body: notifBody,
++          icon: options?.iconUrl?.trim() || NOTIFICATION_ICON_URL,
++          tag,
++          ...{ renotify: false },
++        });
+         notification.onclick = () => {
+           try {
+             window.focus();
+diff --git a/packages/web-shell/client/components/messages/AndroidSettingsRows.tsx b/packages/web-shell/client/components/messages/AndroidSettingsRows.tsx
+new file mode 100644
+index 00000000..5dd3378a
+--- /dev/null
++++ b/packages/web-shell/client/components/messages/AndroidSettingsRows.tsx
+@@ -0,0 +1,118 @@
++import { useEffect, useState } from 'react';
++import {
++  getAndroidPlatform,
++  type AndroidUpdateState,
++} from '../../utils/androidPlatform';
++import { Badge } from '../ui/badge';
++import { Button } from '../ui/button';
++import { Spinner } from '../ui/spinner';
++import { Switch } from '../ui/switch';
++
++export function AndroidOledSettingRow() {
++  const android = getAndroidPlatform();
++  const [oled, setOled] = useState<boolean>(() =>
++    Boolean(android?.isOledEnabled?.()),
++  );
++
++  useEffect(() => {
++    if (!android?.onOledChanged) return undefined;
++    return android.onOledChanged((next) => setOled(Boolean(next)));
++  }, [android]);
++
++  if (!android?.setOledEnabled) return null;
++
++  return (
++    <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 max-md:px-4">
++      <div className="min-w-0 flex-1">
++        <div className="text-sm font-medium text-foreground">
++          Pure Black Mode (OLED)
++        </div>
++        <div className="mt-0.5 text-xs text-muted-foreground">
++          True #000000 dark surface synced with Android system bars and launcher
++          icon.
++        </div>
++      </div>
++      <Switch
++        aria-label="Pure Black Mode (OLED)"
++        checked={oled}
++        onCheckedChange={(checked) => {
++          setOled(checked);
++          android.setOledEnabled?.(checked);
++        }}
++      />
++    </div>
++  );
++}
++
++export function AndroidAppUpdatesRow() {
++  const android = getAndroidPlatform();
++  const [state, setState] = useState<AndroidUpdateState>(() => {
++    return (
++      android?.getRawUpdateState?.() ?? {
++        type: 'idle',
++        installedVersion: android?.getAppVersion?.(),
++      }
++    );
++  });
++
++  useEffect(() => {
++    if (!android?.onRawUpdateStateChanged) return undefined;
++    return android.onRawUpdateStateChanged((next) => setState(next));
++  }, [android]);
++
++  if (!android?.checkUpdates) return null;
++
++  const installedVersion =
++    state.installedVersion || android.getAppVersion?.() || '0.29.1-r1';
++  const busy =
++    state.type === 'checking for updates' || state.type === 'downloading';
++
++  let statusText = `Installed v${installedVersion}`;
++  if (state.type === 'checking for updates') {
++    statusText = 'Checking GitHub Releases…';
++  } else if (state.type === 'downloading') {
++    const pct =
++      typeof state.progress === 'number' ? ` (${state.progress}%)` : '';
++    statusText = `Downloading v${state.version || 'latest'}${pct}…`;
++  } else if (state.type === 'ready') {
++    statusText = `Update v${state.version || 'latest'} verified and ready to install`;
++  } else if (state.result === 'up-to-date') {
++    statusText = `Up to date (v${installedVersion})`;
++  } else if (state.error) {
++    statusText = `Error: ${state.error}`;
++  }
++
++  return (
++    <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 max-md:px-4">
++      <div className="min-w-0 flex-1">
++        <div className="flex items-center gap-2 text-sm font-medium text-foreground">
++          <span>App Updates (OTA)</span>
++          <Badge variant="secondary" className="text-[10px]">
++            v{installedVersion}
++          </Badge>
++        </div>
++        <div className="mt-0.5 text-xs text-muted-foreground">{statusText}</div>
++      </div>
++      <div className="flex items-center gap-2">
++        {state.type === 'ready' ? (
++          <Button
++            size="sm"
++            onClick={() => void android.applyUpdate?.()}
++          >
++            Install &amp; Restart
++          </Button>
++        ) : (
++          <Button
++            variant="outline"
++            size="sm"
++            disabled={busy}
++            onClick={() => void android.checkUpdates?.(true)}
++          >
++            {busy ? <Spinner /> : null}
++            {busy ? 'Checking…' : 'Check for updates'}
++          </Button>
++        )}
++      </div>
++    </div>
++  );
++}
+diff --git a/packages/web-shell/client/components/messages/SettingsMessage.tsx b/packages/web-shell/client/components/messages/SettingsMessage.tsx
+index ef0829bf..2e49f371 100644
+--- a/packages/web-shell/client/components/messages/SettingsMessage.tsx
++++ b/packages/web-shell/client/components/messages/SettingsMessage.tsx
+@@ -53,6 +53,11 @@ import {
+ } from './ModelManagementSection';
+ import { WorkspaceModelPreferencesSection } from './ModelPreferencesSection';
+ import { LocalControlSettingsCard } from './LocalControlSettingsCard';
++import {
++  AndroidAppUpdatesRow,
++  AndroidOledSettingRow,
++} from './AndroidSettingsRows';
++import { getAndroidPlatform } from '../../utils/androidPlatform';
+ import { Alert, AlertDescription } from '../ui/alert';
+ import { Badge } from '../ui/badge';
+ import { Button } from '../ui/button';
+@@ -297,6 +302,8 @@ const LOCAL_SETTING_IDS = {
+   chatWidth: 'builtin:chat-width',
+   arrowKeyHistory: 'builtin:arrow-key-history',
+   browserNotifications: 'builtin:browser-notifications',
++  androidOled: 'builtin:android-oled',
++  androidUpdates: 'builtin:android-updates',
+ } as const;
+ 
+ type LocalSettingItem = {
+@@ -791,6 +798,12 @@ export function SettingsMessage({
+     const localItems: LocalSettingItem[] = [
+       { type: 'local', localKey: 'chatWidth' },
+     ];
++    if (getAndroidPlatform()?.setOledEnabled) {
++      localItems.unshift({ type: 'local', localKey: 'androidOled' });
++    }
++    if (getAndroidPlatform()?.checkUpdates) {
++      localItems.push({ type: 'local', localKey: 'androidUpdates' });
++    }
+     if (hasArrowKeyHistory) {
+       localItems.push({ type: 'local', localKey: 'arrowKeyHistory' });
+     }
+@@ -1401,6 +1414,28 @@ export function SettingsMessage({
+                               </div>
+                             );
+                           }
++                          if (
++                            item.type === 'local' &&
++                            item.localKey === 'androidOled'
++                          ) {
++                            return (
++                              <div key={item.localKey}>
++                                {separator}
++                                <AndroidOledSettingRow />
++                              </div>
++                            );
++                          }
++                          if (
++                            item.type === 'local' &&
++                            item.localKey === 'androidUpdates'
++                          ) {
++                            return (
++                              <div key={item.localKey}>
++                                {separator}
++                                <AndroidAppUpdatesRow />
++                              </div>
++                            );
++                          }
+                           if (item.type === 'local') {
+                             return (
+                               <div key={item.localKey}>
+diff --git a/packages/web-shell/client/components/plugins/AndroidArm64PluginsPanel.tsx b/packages/web-shell/client/components/plugins/AndroidArm64PluginsPanel.tsx
+new file mode 100644
+index 00000000..e893cb25
+--- /dev/null
++++ b/packages/web-shell/client/components/plugins/AndroidArm64PluginsPanel.tsx
+@@ -0,0 +1,281 @@
++import { useCallback, useEffect, useMemo, useState } from 'react';
++import {
++  CheckCircle2Icon,
++  DownloadIcon,
++  RefreshCwIcon,
++  SearchIcon,
++  Trash2Icon,
++} from 'lucide-react';
++import {
++  getAndroidPlatform,
++  type AndroidInstalledPlugin,
++  type AndroidPluginItem,
++} from '../../utils/androidPlatform';
++import { Badge } from '../ui/badge';
++import { Button } from '../ui/button';
++import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
++import { Input } from '../ui/input';
++import { Spinner } from '../ui/spinner';
++import { Switch } from '../ui/switch';
++
++interface AndroidArm64PluginsPanelProps {
++  onMutated?: () => void;
++}
++
++export function AndroidArm64PluginsPanel({
++  onMutated,
++}: AndroidArm64PluginsPanelProps) {
++  const android = getAndroidPlatform();
++  const [plugins, setPlugins] = useState<AndroidPluginItem[]>([]);
++  const [installed, setInstalled] = useState<
++    Record<string, AndroidInstalledPlugin>
++  >({});
++  const [source, setSource] = useState<string>('loading');
++  const [query, setQuery] = useState('');
++  const [loading, setLoading] = useState(true);
++  const [busyName, setBusyName] = useState<string | null>(null);
++  const [statusMessage, setStatusMessage] = useState<string | null>(null);
++
++  const refreshInstalled = useCallback(() => {
++    const next = android?.listInstalledPlugins?.() ?? {};
++    setInstalled(next);
++  }, [android]);
++
++  const loadCatalog = useCallback(
++    async (forceRefresh = false) => {
++      if (!android?.getPluginsCatalog) {
++        setLoading(false);
++        return;
++      }
++      setLoading(true);
++      try {
++        const res = await android.getPluginsCatalog(forceRefresh);
++        setPlugins(Array.isArray(res?.plugins) ? res.plugins : []);
++        setSource(res?.source || 'remote');
++        refreshInstalled();
++      } finally {
++        setLoading(false);
++      }
++    },
++    [android, refreshInstalled],
++  );
++
++  useEffect(() => {
++    void loadCatalog(false);
++  }, [loadCatalog]);
++
++  const filtered = useMemo(() => {
++    const q = query.trim().toLowerCase();
++    if (!q) return plugins;
++    return plugins.filter((item) => {
++      const hay = [
++        item.displayName,
++        item.name,
++        item.description,
++        item.category,
++      ]
++        .filter(Boolean)
++        .join(' ')
++        .toLowerCase();
++      return hay.includes(q);
++    });
++  }, [plugins, query]);
++
++  const handleInstall = async (item: AndroidPluginItem) => {
++    if (!android?.installPlugin) return;
++    setBusyName(item.name);
++    setStatusMessage(null);
++    try {
++      const res = await android.installPlugin(item);
++      if (res?.ok) {
++        setStatusMessage(
++          `Installed ${item.displayName || item.name} and synced MCP & Skills.`,
++        );
++        refreshInstalled();
++        onMutated?.();
++      } else {
++        setStatusMessage(res?.error || `Failed to install ${item.name}`);
++      }
++    } finally {
++      setBusyName(null);
++    }
++  };
++
++  const handleToggle = async (name: string, enabled: boolean) => {
++    if (!android?.togglePlugin) return;
++    setBusyName(name);
++    setStatusMessage(null);
++    try {
++      const res = await android.togglePlugin(name, enabled);
++      if (res?.ok) {
++        refreshInstalled();
++        onMutated?.();
++      } else if (res?.error) {
++        setStatusMessage(res.error);
++      }
++    } finally {
++      setBusyName(null);
++    }
++  };
++
++  const handleUninstall = async (name: string) => {
++    if (!android?.uninstallPlugin) return;
++    setBusyName(name);
++    setStatusMessage(null);
++    try {
++      const res = await android.uninstallPlugin(name);
++      if (res?.ok) {
++        setStatusMessage(`Removed ${name}.`);
++        refreshInstalled();
++        onMutated?.();
++      } else if (res?.error) {
++        setStatusMessage(res.error);
++      }
++    } finally {
++      setBusyName(null);
++    }
++  };
++
++  return (
++    <div className="flex flex-col gap-4 py-4">
++      <div className="flex flex-wrap items-center justify-between gap-2">
++        <div>
++          <h2 className="text-base font-semibold">
++            Android ARM64 Native Plugins
++          </h2>
++          <p className="text-xs text-muted-foreground">
++            1-Tap compiled ARM64 Rust MCP servers &amp; skills synced live with
++            GitHub ({source === 'remote' ? 'live' : source}).
++          </p>
++        </div>
++        <Button
++          variant="outline"
++          size="sm"
++          disabled={loading}
++          onClick={() => void loadCatalog(true)}
++        >
++          <RefreshCwIcon
++            className={`size-3.5 ${loading ? 'animate-spin' : ''}`}
++          />
++          Refresh
++        </Button>
++      </div>
++
++      <div className="relative">
++        <SearchIcon className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
++        <Input
++          value={query}
++          onChange={(e) => setQuery(e.target.value)}
++          placeholder="Search ARM64 MCP plugins & toolchains..."
++          className="pl-9"
++        />
++      </div>
++
++      {statusMessage && (
++        <div className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs text-foreground">
++          {statusMessage}
++        </div>
++      )}
++
++      {loading && plugins.length === 0 ? (
++        <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
++          <Spinner />
++          Loading Android ARM64 catalog...
++        </div>
++      ) : filtered.length === 0 ? (
++        <div className="py-12 text-center text-sm text-muted-foreground">
++          No matching Android ARM64 plugins found.
++        </div>
++      ) : (
++        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
++          {filtered.map((item) => {
++            const state = installed[item.name];
++            const isInstalled = Boolean(state);
++            const isEnabled = state?.enabled !== false;
++            const isBusy = busyName === item.name;
++            return (
++              <Card key={item.name} className="gap-2 py-3">
++                <CardHeader className="px-4 py-0">
++                  <div className="flex items-start justify-between gap-2">
++                    <div className="min-w-0">
++                      <CardTitle className="flex items-center gap-1.5 text-sm">
++                        <span className="truncate">
++                          {item.displayName || item.name}
++                        </span>
++                        {isInstalled && (
++                          <CheckCircle2Icon className="size-3.5 shrink-0 text-emerald-500" />
++                        )}
++                      </CardTitle>
++                      <div className="mt-1 flex flex-wrap items-center gap-1.5">
++                        {item.version && (
++                          <Badge variant="secondary" className="text-[10px]">
++                            v{item.version}
++                          </Badge>
++                        )}
++                        {item.category && (
++                          <Badge variant="outline" className="text-[10px]">
++                            {item.category}
++                          </Badge>
++                        )}
++                      </div>
++                    </div>
++                    {isInstalled && (
++                      <Switch
++                        checked={isEnabled}
++                        disabled={isBusy}
++                        aria-label={`Toggle ${item.displayName || item.name}`}
++                        onCheckedChange={(checked) =>
++                          void handleToggle(item.name, checked)
++                        }
++                      />
++                    )}
++                  </div>
++                </CardHeader>
++                <CardContent className="flex flex-col gap-3 px-4 py-0">
++                  {item.description && (
++                    <p className="text-xs leading-relaxed text-muted-foreground">
++                      {item.description}
++                    </p>
++                  )}
++                  <div className="flex items-center justify-end gap-2">
++                    {isInstalled ? (
++                      <>
++                        <Button
++                          variant="outline"
++                          size="sm"
++                          disabled={isBusy}
++                          onClick={() => void handleInstall(item)}
++                        >
++                          {isBusy ? <Spinner /> : <RefreshCwIcon className="size-3.5" />}
++                          Update
++                        </Button>
++                        <Button
++                          variant="ghost"
++                          size="sm"
++                          disabled={isBusy}
++                          onClick={() => void handleUninstall(item.name)}
++                        >
++                          <Trash2Icon className="size-3.5 text-destructive" />
++                          Remove
++                        </Button>
++                      </>
++                    ) : (
++                      <Button
++                        size="sm"
++                        disabled={isBusy}
++                        onClick={() => void handleInstall(item)}
++                      >
++                        {isBusy ? <Spinner /> : <DownloadIcon className="size-3.5" />}
++                        Install
++                      </Button>
++                    )}
++                  </div>
++                </CardContent>
++              </Card>
++            );
++          })}
++        </div>
++      )}
++    </div>
++  );
++}
+diff --git a/packages/web-shell/client/components/plugins/PluginManagerPage.tsx b/packages/web-shell/client/components/plugins/PluginManagerPage.tsx
+index e9dd68c8..810a14b1 100644
+--- a/packages/web-shell/client/components/plugins/PluginManagerPage.tsx
++++ b/packages/web-shell/client/components/plugins/PluginManagerPage.tsx
+@@ -1,6 +1,8 @@
+ import { useCallback, useEffect, useMemo, useState, type Ref } from 'react';
+ import { ArrowLeftIcon } from 'lucide-react';
+ import { useWorkspace } from '@qwen-code/web-shell/daemon-react-sdk';
++import { getAndroidPlatform } from '../../utils/androidPlatform';
++import { AndroidArm64PluginsPanel } from './AndroidArm64PluginsPanel';
+ import { AgentsManagerPage } from '../agents/AgentsManagerPage';
+ import { ExtensionsManagerPage } from '../extensions/ExtensionsManagerPage';
+ import {
+@@ -26,7 +28,7 @@ import { useI18n } from '../../i18n';
+ import { workspaceLabel } from '../../utils/workspace';
+ import type { EmbeddedManagerPage } from './manager-page';
+ 
+-type PluginTab = 'extensions' | 'mcp' | 'skills' | 'agents';
++type PluginTab = 'extensions' | 'mcp' | 'skills' | 'agents' | 'android-arm64';
+ 
+ interface PluginManagerPageProps {
+   onClose: () => void;
+@@ -216,6 +218,16 @@ export function PluginManagerPage({
+               >
+                 {t('plugins.agents')}
+               </TabsTrigger>
++              {getAndroidPlatform()?.getPluginsCatalog ? (
++                <TabsTrigger
++                  ref={
++                    activeTab === 'android-arm64' ? initialFocusRef : undefined
++                  }
++                  value="android-arm64"
++                >
++                  Android ARM64
++                </TabsTrigger>
++              ) : null}
+             </TabsList>
+           </div>
+           {workspaceSelect(false)}
+@@ -252,6 +264,10 @@ export function PluginManagerPage({
+             workspaceCwd={skillsWorkspace}
+             workspaceControl={workspaceSelect(true)}
+           />
++        ) : activeTab === 'android-arm64' ? (
++          <AndroidArm64PluginsPanel
++            onMutated={() => setPageRevision((revision) => revision + 1)}
++          />
+         ) : activeTab === 'agents' ? (
+           <AgentsManagerPage
+             key={`agents-${pageRevision}`}
+diff --git a/packages/web-shell/client/main.tsx b/packages/web-shell/client/main.tsx
+index 1251619b..e6e70eef 100644
+--- a/packages/web-shell/client/main.tsx
++++ b/packages/web-shell/client/main.tsx
+@@ -43,6 +43,7 @@ import {
+ import { WebShellThemeId, type WebShellTheme } from './themeContext';
+ import { DEFAULT_BRAND_NAME, type WebShellResolvedBrand } from './brandContext';
+ import { inferStandaloneBasePath } from './utils/sessionPath';
++import { getAndroidPlatform } from './utils/androidPlatform';
+ import { isDesktopShell } from './utils/externalOpen';
+ import {
+   DEFAULT_FOOTER_ITEMS,
+@@ -354,6 +355,16 @@ export function StandaloneApp({
+   const handleBrandResolved = useCallback((brand: WebShellResolvedBrand) => {
+     applyBrandToDocument(brand);
+   }, []);
++  const androidPlatform = getAndroidPlatform();
++  const handlePickAndroidWorkspace = useCallback(async () => {
++    const picker = getAndroidPlatform()?.pickDirectory;
++    if (!picker) return undefined;
++    const picked = await picker();
++    return picked || undefined;
++  }, []);
++  useEffect(() => {
++    getAndroidPlatform()?.onUiReady?.();
++  }, []);
+ 
+   return (
+     <ErrorBoundary
+@@ -421,6 +432,9 @@ export function StandaloneApp({
+                     onLanguageChange: handleLanguageChange,
+                     onLanguageResolved: handleLanguageResolved,
+                     onBrandResolved: handleBrandResolved,
++                    onPickWorkspaceDirectory: androidPlatform?.pickDirectory
++                      ? handlePickAndroidWorkspace
++                      : undefined,
+                     managedAgentProvider,
+                     sidebar: {
+                       enabled: true,
+@@ -532,7 +546,8 @@ async function main() {
+     pairing?.token ??
+     storedToken ??
+     (!INVALID_DAEMON_TARGET && baseUrl === window.location.origin
+-      ? await waitForDaemonTokenMessage()
++      ? (getAndroidPlatform()?.getDaemonToken?.() ??
++        (await waitForDaemonTokenMessage()))
+       : undefined);
+   if (localeReady) await localeReady;
+ 
+@@ -581,5 +596,7 @@ async function main() {
+ void main();
+ 
+ // Deferred to `load` so registration does not compete with the initial module
+-// graph. The helper also guards secure-context and service-worker support.
+-scheduleServiceWorkerRegistration({ production: import.meta.env.PROD });
++// graph. Skip inside the Android WebView host where fresh local assets are served directly.
++if (!getAndroidPlatform()) {
++  scheduleServiceWorkerRegistration({ production: import.meta.env.PROD });
++}
+diff --git a/packages/web-shell/client/settings.ts b/packages/web-shell/client/settings.ts
+index d01b29c5..c29a9b13 100644
+--- a/packages/web-shell/client/settings.ts
++++ b/packages/web-shell/client/settings.ts
+@@ -84,6 +84,8 @@ const BUILTIN_IDS = [
+   'builtin:chat-width',
+   'builtin:arrow-key-history',
+   'builtin:browser-notifications',
++  'builtin:android-oled',
++  'builtin:android-updates',
+   'builtin:live-setup',
+   'builtin:local-control',
+   'builtin:connections',
+diff --git a/packages/web-shell/client/utils/androidPlatform.ts b/packages/web-shell/client/utils/androidPlatform.ts
+new file mode 100644
+index 00000000..07bedae0
+--- /dev/null
++++ b/packages/web-shell/client/utils/androidPlatform.ts
+@@ -0,0 +1,80 @@
++/**
++ * Android WebView host bridge contract (`window.__QW_ANDROID_PLATFORM__`).
++ * Populated by `/__qw_android_boot.js` when running inside Qwen Code for Android (`com.qw.ide`).
++ * Undefined in regular desktop/browser environments, keeping zero impact outside Android.
++ */
++
++export interface AndroidPluginItem {
++  id?: string;
++  name: string;
++  displayName?: string;
++  description?: string;
++  version?: string;
++  category?: string;
++  archiveUrl?: string;
++  sha256?: string;
++  toolsCount?: number;
++}
++
++export interface AndroidPluginCatalog {
++  plugins: AndroidPluginItem[];
++  source?: string;
++  repo?: string;
++}
++
++export interface AndroidInstalledPlugin {
++  enabled?: boolean;
++  version?: string;
++  installedAt?: number;
++  servers?: string[];
++  skills?: string[];
++}
++
++export interface AndroidUpdateState {
++  type:
++    | 'idle'
++    | 'checking for updates'
++    | 'available for download'
++    | 'downloading'
++    | 'ready';
++  installedVersion?: string;
++  version?: string;
++  progress?: number;
++  result?: string;
++  error?: string;
++}
++
++export interface AndroidPlatformBridge {
++  getAppVersion?: () => string;
++  getDaemonToken?: () => string | undefined;
++  pickDirectory?: () => Promise<string | null>;
++  openExternal?: (url: string) => void;
++  onUiReady?: () => void;
++  postNotification?: (title: string, body: string) => void;
++  isOledEnabled?: () => boolean;
++  setOledEnabled?: (enabled: boolean) => void;
++  onOledChanged?: (cb: (enabled: boolean) => void) => () => void;
++  getRawUpdateState?: () => AndroidUpdateState;
++  onRawUpdateStateChanged?: (cb: (state: AndroidUpdateState) => void) => () => void;
++  checkUpdates?: (manual?: boolean) => Promise<void>;
++  applyUpdate?: () => Promise<void>;
++  getPluginsCatalog?: (forceRefresh?: boolean) => Promise<AndroidPluginCatalog>;
++  listInstalledPlugins?: () => Record<string, AndroidInstalledPlugin>;
++  installPlugin?: (
++    item: AndroidPluginItem,
++  ) => Promise<{ ok?: boolean; error?: string; message?: string }>;
++  togglePlugin?: (
++    name: string,
++    enabled: boolean,
++  ) => Promise<{ ok?: boolean; error?: string }>;
++  uninstallPlugin?: (
++    name: string,
++  ) => Promise<{ ok?: boolean; error?: string }>;
++}
++
++export function getAndroidPlatform(): AndroidPlatformBridge | undefined {
++  if (typeof window === 'undefined') return undefined;
++  return (
++    window as Window & { __QW_ANDROID_PLATFORM__?: AndroidPlatformBridge }
++  ).__QW_ANDROID_PLATFORM__;
++}
+diff --git a/packages/web-shell/client/utils/externalOpen.ts b/packages/web-shell/client/utils/externalOpen.ts
+index 4ae60abc..2f3df7d9 100644
+--- a/packages/web-shell/client/utils/externalOpen.ts
++++ b/packages/web-shell/client/utils/externalOpen.ts
+@@ -22,9 +22,11 @@ function tauriInvoke(): TauriInvoke | undefined {
+     : undefined;
+ }
+ 
+-/** True when the Web Shell runs inside the packaged Tauri desktop window. */
++import { getAndroidPlatform } from './androidPlatform';
++
++/** True when the Web Shell runs inside the packaged Tauri desktop or Android host window. */
+ export function isDesktopShell(): boolean {
+-  return tauriInvoke() !== undefined;
++  return tauriInvoke() !== undefined || Boolean(getAndroidPlatform()?.openExternal);
+ }
+ 
+ export function isExternalOpenUrl(url: string | undefined): boolean {
+@@ -36,14 +38,20 @@ export function isExternalOpenUrl(url: string | undefined): boolean {
+  * callers can surface a visible error instead of swallowing the click.
+  */
+ export async function openExternalUrl(url: string): Promise<void> {
+-  const invoke = tauriInvoke();
+-  if (!invoke) throw new Error('The desktop URL opener is unavailable.');
+   if (!isExternalOpenUrl(url)) {
+     throw new Error('Only http, https, and mailto URLs can be opened.');
+   }
++  const normalized = url
++    .trim()
++    .replace(EXTERNAL_OPEN_SCHEMES, (scheme) => scheme.toLowerCase());
++  const androidOpen = getAndroidPlatform()?.openExternal;
++  if (androidOpen) {
++    androidOpen(normalized);
++    return;
++  }
++  const invoke = tauriInvoke();
++  if (!invoke) throw new Error('The desktop URL opener is unavailable.');
+   await invoke('plugin:opener|open_url', {
+-    url: url
+-      .trim()
+-      .replace(EXTERNAL_OPEN_SCHEMES, (scheme) => scheme.toLowerCase()),
++    url: normalized,
+   });
+ }

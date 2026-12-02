@@ -1,0 +1,83 @@
+#!/system/bin/sh
+RBIN="$(cd "$(dirname "$0")" && pwd)"
+RT="$(cd "$RBIN/.." && pwd)"
+FILES_DIR="$(cd "$RT/.." && pwd)"
+unset LD_LIBRARY_PATH
+unset LD_PRELOAD
+if ! grep -q "atomics" /proc/cpuinfo 2>/dev/null; then
+  if [ -f "$RT/lib/liblse_compat.so" ]; then
+    export LD_PRELOAD="$RT/lib/liblse_compat.so"
+  fi
+fi
+export HOME="${HOME:-$FILES_DIR}"
+export PREFIX="${PREFIX:-$FILES_DIR/usr}"
+export TMPDIR="${TMPDIR:-$PREFIX/tmp}"
+export QWEN_HOME="${QWEN_HOME:-$FILES_DIR/.qwen}"
+export QWEN_CONVERSATIONS_DIR="${QWEN_CONVERSATIONS_DIR:-$QWEN_HOME/conversations}"
+export QWEN_SANDBOX="${QWEN_SANDBOX:-false}"
+export QWEN_CODE_ANDROID="1"
+export QWEN_CODE_DESKTOP="1"
+export QWEN_TELEMETRY_ENABLED="false"
+export NODE_COMPILE_CACHE="${NODE_COMPILE_CACHE:-$FILES_DIR/.cache/v8-compile-cache}"
+export SSL_CERT_FILE="${SSL_CERT_FILE:-$RT/certs/ca-certificates.crt}"
+export CURL_CA_BUNDLE="${CURL_CA_BUNDLE:-$RT/certs/ca-certificates.crt}"
+export NODE_EXTRA_CA_CERTS="${NODE_EXTRA_CA_CERTS:-$RT/certs/ca-certificates.crt}"
+export SHELL="${SHELL:-$RBIN/bash}"
+export BROWSER="${BROWSER:-$RBIN/xdg-open}"
+
+APP_DIR="$RT/qwen-app"
+if [ -f "$APP_DIR/android-preload.mjs" ]; then
+  case "${NODE_OPTIONS:-}" in
+    *android-preload.mjs*) ;;
+    *) export NODE_OPTIONS="--import $APP_DIR/android-preload.mjs${NODE_OPTIONS:+ $NODE_OPTIONS}" ;;
+  esac
+fi
+
+HOST="127.0.0.1"
+PORT_ARG="45217"
+WORKSPACE="$FILES_DIR/workspace"
+TOKEN_ARG="${QWEN_SERVER_TOKEN:-}"
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --host|--hostname)
+      HOST="$2"
+      shift 2
+      ;;
+    --port)
+      PORT_ARG="$2"
+      shift 2
+      ;;
+    --workspace)
+      WORKSPACE="$2"
+      shift 2
+      ;;
+    --token)
+      TOKEN_ARG="$2"
+      shift 2
+      ;;
+    --no-open)
+      shift
+      ;;
+    *)
+      shift
+      ;;
+  esac
+done
+
+if [ -n "$TOKEN_ARG" ]; then
+  export QWEN_SERVER_TOKEN="$TOKEN_ARG"
+fi
+
+mkdir -p "$TMPDIR" "$QWEN_HOME" "$QWEN_CONVERSATIONS_DIR" "$QWEN_HOME/skills" "$QWEN_HOME/agents" "$QWEN_HOME/rules" "$WORKSPACE" "$NODE_COMPILE_CACHE" 2>/dev/null || true
+chmod 700 "$QWEN_CONVERSATIONS_DIR" 2>/dev/null || true
+cd "$WORKSPACE" || cd "$FILES_DIR" || exit 1
+exec "$RT/bin/node.elf" "$APP_DIR/lib/cli-entry.js" \
+  serve \
+  --port "$PORT_ARG" \
+  --hostname "$HOST" \
+  --require-auth \
+  --workspace "$WORKSPACE" \
+  --conversations-dir "$QWEN_CONVERSATIONS_DIR" \
+  --no-open \
+  --no-load-admission

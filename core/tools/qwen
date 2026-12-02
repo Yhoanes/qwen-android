@@ -1,0 +1,33 @@
+#!/system/bin/sh
+RBIN="$(cd "$(dirname "$0")" && pwd)"
+RT="$(cd "$RBIN/.." && pwd)"
+FILES_DIR="$(cd "$RT/.." && pwd)"
+unset LD_LIBRARY_PATH
+unset LD_PRELOAD
+if ! grep -q "atomics" /proc/cpuinfo 2>/dev/null; then
+  if [ -f "$RT/lib/liblse_compat.so" ]; then
+    export LD_PRELOAD="$RT/lib/liblse_compat.so"
+  fi
+fi
+export HOME="${HOME:-$FILES_DIR}"
+export PREFIX="${PREFIX:-$FILES_DIR/usr}"
+export TMPDIR="${TMPDIR:-$PREFIX/tmp}"
+export QWEN_HOME="${QWEN_HOME:-$FILES_DIR/.qwen}"
+export QWEN_SANDBOX="${QWEN_SANDBOX:-false}"
+export QWEN_CODE_ANDROID="1"
+export NODE_COMPILE_CACHE="${NODE_COMPILE_CACHE:-$FILES_DIR/.cache/v8-compile-cache}"
+export SSL_CERT_FILE="${SSL_CERT_FILE:-$RT/certs/ca-certificates.crt}"
+export CURL_CA_BUNDLE="${CURL_CA_BUNDLE:-$RT/certs/ca-certificates.crt}"
+export NODE_EXTRA_CA_CERTS="${NODE_EXTRA_CA_CERTS:-$RT/certs/ca-certificates.crt}"
+export SHELL="${SHELL:-$RBIN/bash}"
+export BROWSER="${BROWSER:-$RBIN/xdg-open}"
+
+APP_DIR="$RT/qwen-app"
+if [ -f "$APP_DIR/android-preload.mjs" ]; then
+  case "${NODE_OPTIONS:-}" in
+    *android-preload.mjs*) ;;
+    *) export NODE_OPTIONS="--import $APP_DIR/android-preload.mjs${NODE_OPTIONS:+ $NODE_OPTIONS}" ;;
+  esac
+fi
+
+exec "$RT/bin/node.elf" "$APP_DIR/lib/cli-entry.js" "$@"

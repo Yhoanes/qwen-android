@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Qwen Code</string>
+    <integer name="https_server_port">45217</integer>
+    <string name="oauth_scheme">qwencode</string>
+</resources>

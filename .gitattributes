@@ -1,0 +1,10 @@
+* text=auto eol=lf
+*.sh text eol=lf
+*.py text eol=lf
+core/tools/* text eol=lf
+core/tools/rish_shizuku.dex binary
+*.zst binary
+*.jar binary
+*.so binary
+*.png binary
+*.jpg binary

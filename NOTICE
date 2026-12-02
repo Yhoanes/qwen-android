@@ -1,0 +1,22 @@
+Qwen Code for Android (com.qw.ide)
+Copyright (c) 2026 Yhoanes
+
+This product includes software from the following projects:
+
+1. Qwen Code (https://github.com/QwenLM/qwen-code)
+   Copyright (c) Alibaba Cloud / QwenLM
+   Licensed under the Apache License, Version 2.0.
+   Bundled version: v0.29.1 (commit f074366e6aa1591da67d8e49f2153971351bb274)
+   Android Web Shell parity modifications are documented in patches/qwen-android-parity.patch.
+
+2. Android Standalone Native Bionic/glibc Host Architecture
+   Based on Yhoanes's Android IDE host architecture (zcode-android / opencode-android / antigravity-android).
+
+3. Node.js v24 LTS + GNU C Library (glibc 2.44) + Zstandard (libzstd)
+   Node.js: MIT License (https://nodejs.org)
+   glibc: GNU LGPL v2.1+
+   Zstandard: BSD-3-Clause / GPLv2
+
+4. Termux Bionic Userspace Bootstrap & Ripgrep
+   Termux packages: Apache-2.0 / GPL / MIT (per-package licenses in usr/share/doc)
+   ripgrep: MIT / Unlicense
