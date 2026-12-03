@@ -89,17 +89,24 @@ public final class AppUpdateManager {
     private volatile boolean pendingInstallAfterPermission = false;
     private volatile WeakReference<WebView> activeWebViewRef = new WeakReference<>(null);
 
-    private static boolean isSpanishLocale() {
+    private static String localeLang() {
         try {
             String lang = Locale.getDefault().getLanguage();
-            return lang != null && lang.toLowerCase(Locale.ROOT).startsWith("es");
+            return lang != null ? lang.toLowerCase(Locale.ROOT) : "en";
         } catch (Throwable t) {
-            return true;
+            return "en";
         }
     }
 
-    private static String tr(String es, String en) {
-        return isSpanishLocale() ? es : en;
+    private static String tr(String es, String en, String ar) {
+        String lang = localeLang();
+        if (lang.startsWith("ar")) {
+            return ar;
+        }
+        if (lang.startsWith("es")) {
+            return es;
+        }
+        return en;
     }
 
     private AppUpdateManager(Context context) {
@@ -371,14 +378,15 @@ public final class AppUpdateManager {
         long now = System.currentTimeMillis();
         if (checkInFlight) {
             if (manual) {
-                showToast(tr("Buscando actualizaciones…", "Checking for updates…"));
+                showToast(tr("Buscando actualizaciones…", "Checking for updates…", "جارٍ البحث عن تحديثات…"));
             }
             return;
         }
         if (STATE_READY.equals(stateType) && targetVersion != null && getStagedApkFile(appContext).isFile()) {
             if (manual) {
                 showToast(tr("Actualización v" + targetVersion + " lista para instalar",
-                        "Update v" + targetVersion + " is ready to install"));
+                        "Update v" + targetVersion + " is ready to install",
+                        "التحديث v" + targetVersion + " جاهز للتثبيت"));
             }
             updateState(STATE_READY, targetVersion);
             return;
@@ -413,7 +421,8 @@ public final class AppUpdateManager {
                 updateState(STATE_IDLE, null);
                 if (manual) {
                     showToast(tr("Qwen Code está actualizado (v" + installedVer + ")",
-                            "Qwen Code is up to date (v" + installedVer + ")"));
+                            "Qwen Code is up to date (v" + installedVer + ")",
+                            "تطبيق Qwen Code محدّث بالفعل (v" + installedVer + ")"));
                 }
                 return;
             }
@@ -423,7 +432,8 @@ public final class AppUpdateManager {
                 updateState(STATE_IDLE, null);
                 if (manual) {
                     showToast(tr("Qwen Code está actualizado (v" + installedVer + ")",
-                            "Qwen Code is up to date (v" + installedVer + ")"));
+                            "Qwen Code is up to date (v" + installedVer + ")",
+                            "تطبيق Qwen Code محدّث بالفعل (v" + installedVer + ")"));
                 }
                 return;
             }
@@ -433,7 +443,8 @@ public final class AppUpdateManager {
                 updateState(STATE_IDLE, null);
                 if (manual) {
                     showToast(tr("Qwen Code está actualizado (v" + installedVer + ")",
-                            "Qwen Code is up to date (v" + installedVer + ")"));
+                            "Qwen Code is up to date (v" + installedVer + ")",
+                            "تطبيق Qwen Code محدّث بالفعل (v" + installedVer + ")"));
                 }
                 return;
             }
@@ -445,7 +456,8 @@ public final class AppUpdateManager {
                 updateState(STATE_IDLE, null);
                 if (manual) {
                     showToast(tr("La versión v" + remoteVer + " aún no incluye APK",
-                            "Release v" + remoteVer + " has no APK asset yet"));
+                            "Release v" + remoteVer + " has no APK asset yet",
+                            "الإصدار v" + remoteVer + " لا يحتوي على ملف APK بعد"));
                 }
                 return;
             }
@@ -469,7 +481,8 @@ public final class AppUpdateManager {
                     updateState(STATE_READY, remoteVer);
                     if (manual) {
                         showToast(tr("Actualización v" + remoteVer + " lista para instalar",
-                                "Update v" + remoteVer + " ready to install"));
+                                "Update v" + remoteVer + " ready to install",
+                                "التحديث v" + remoteVer + " جاهز للتثبيت"));
                     }
                     return;
                 }
@@ -505,7 +518,8 @@ public final class AppUpdateManager {
             updateState(STATE_READY, remoteVer);
             if (manual) {
                 showToast(tr("Actualización v" + remoteVer + " descargada — toca para instalar",
-                        "Update v" + remoteVer + " downloaded — tap to install"));
+                        "Update v" + remoteVer + " downloaded — tap to install",
+                        "تم تنزيل التحديث v" + remoteVer + " — اضغط للتثبيت"));
             }
         } catch (Throwable t) {
             Log.w(TAG, "Update check failed: " + t.getMessage());
@@ -514,7 +528,8 @@ public final class AppUpdateManager {
             updateState(STATE_IDLE, null);
             if (manual) {
                 showToast(tr("Error al buscar actualizaciones: " + t.getMessage(),
-                        "Update check failed: " + t.getMessage()));
+                        "Update check failed: " + t.getMessage(),
+                        "فشل التحقق من التحديثات: " + t.getMessage()));
             }
         }
     }
@@ -796,7 +811,7 @@ public final class AppUpdateManager {
             }
             String remoteTmp = "/data/local/tmp/qw_ota_" + pkg.replace('.', '_') + "_" + nonceHex + ".apk";
 
-            showToast(tr("Instalando actualización…", "Installing update…"));
+            showToast(tr("Instalando actualización…", "Installing update…", "جارٍ تثبيت التحديث…"));
 
             ProcessBuilder pb = new ProcessBuilder(
                     rish.getAbsolutePath(),
@@ -890,7 +905,8 @@ public final class AppUpdateManager {
                     && !appContext.getPackageManager().canRequestPackageInstalls()) {
                 pendingInstallAfterPermission = true;
                 showToast(tr("Permite 'Instalar apps desconocidas' para actualizar",
-                        "Allow 'Install unknown apps' to apply update"));
+                        "Allow 'Install unknown apps' to apply update",
+                        "اسمح بخيار 'تثبيت التطبيقات غير المعروفة' لتطبيق التحديث"));
                 Intent permIntent = new Intent(
                         Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                         Uri.parse("package:" + appContext.getPackageName()));
@@ -911,7 +927,8 @@ public final class AppUpdateManager {
         } catch (Throwable t) {
             Log.e(TAG, "Failed to launch system package installer: " + t.getMessage());
             showToast(tr("No se pudo abrir el instalador: " + t.getMessage(),
-                    "Cannot launch installer: " + t.getMessage()));
+                    "Cannot launch installer: " + t.getMessage(),
+                    "تعذر فتح مثبت الحزم: " + t.getMessage()));
         }
     }
 
@@ -971,9 +988,11 @@ public final class AppUpdateManager {
             PendingIntent pi = PendingIntent.getActivity(appContext, UPDATE_NOTIFICATION_ID, tapIntent, piFlags);
 
             String title = tr("Qwen Code v" + version + " listo para instalar",
-                    "Qwen Code v" + version + " ready to install");
+                    "Qwen Code v" + version + " ready to install",
+                    "تطبيق Qwen Code v" + version + " جاهز للتثبيت");
             String body = tr("Actualización descargada y verificada. Toca para instalar sin perder tus datos.",
-                    "Update downloaded and verified. Tap to install without losing data.");
+                    "Update downloaded and verified. Tap to install without losing data.",
+                    "تم تنزيل التحديث والتحقق منه. اضغط للتثبيت دون فقدان بياناتك.");
             Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                     ? new Notification.Builder(appContext, UPDATES_CHANNEL_ID)
                     : new Notification.Builder(appContext);

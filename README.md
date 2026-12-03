@@ -6,14 +6,15 @@
 
   <h1 align="center">Qwen Code for Android</h1>
 
-  <p><font color="#7d8590">Standalone <b>Qwen Code (<code>QwenLM/qwen-code v0.29.1</code>)</b> autonomous coding agent IDE &amp; native <b>ARM64 Android</b> APK — created and engineered by <a href="https://github.com/Yhoanes"><b>Yhoanes</b></a> (zero PRoot, zero Electron, zero cloud relay, zero Gradle).</font></p>
+  <p><font color="#7d8590">Standalone <b>Qwen Code (<code>QwenLM/qwen-code v0.29.2</code>)</b> autonomous coding agent IDE &amp; native <b>ARM64 Android</b> APK — created and engineered by <a href="https://github.com/Yhoanes"><b>Yhoanes</b></a> (zero PRoot, zero Electron, zero cloud relay, zero Gradle).</font></p>
 
   <p>
-    <code>v0.29.1-r4</code> &nbsp;&bull;&nbsp;
+    <code>v0.29.2-r1</code> &nbsp;&bull;&nbsp;
     <code>Android 9.0+ (API 28+)</code> &nbsp;&bull;&nbsp;
     <code>Direct Kernel execve() ARM64</code> &nbsp;&bull;&nbsp;
     <code>Android Keystore AES-256-GCM</code> &nbsp;&bull;&nbsp;
     <code>Native Rust Zstd Bootstrap (~2s)</code> &nbsp;&bull;&nbsp;
+    <code>Arabic (ar) + Full RTL</code> &nbsp;&bull;&nbsp;
     <code>Live GitHub ARM64 Plugin Marketplace</code> &nbsp;&bull;&nbsp;
     <code>ADB Bridge / Shizuku + Live OTA</code>
   </p>
@@ -38,7 +39,7 @@
 
 ## Architectural Overview
 
-**Qwen Code for Android (`v0.29.1-r4`)** brings Alibaba / QwenLM's official open-source **Qwen Code (`qwen serve` + React Web Shell + ACP/MCP/Skills/Subagents/PTY engine)** directly to Android phones and tablets as a self-contained `93 MB` native ARM64 APK (`com.qw.ide`).
+**Qwen Code for Android (`v0.29.2-r1`)** brings Alibaba / QwenLM's official open-source **Qwen Code (`qwen serve` + React Web Shell + ACP/MCP/Skills/Subagents/PTY engine)** directly to Android phones and tablets as a self-contained `93 MB` native ARM64 APK (`com.qw.ide`).
 
 Instead of slow `proot-distro` containers, emulated Linux VMs, or remote SSH relays, **Qwen Code for Android** executes directly on mobile ARM64 silicon via Linux kernel `execve()`: combining a zero-dependency **Native Rust + Zstandard JNI bootstrap engine (`libqw_bootstrap.so`)**, an isolated `Node.js v24 LTS` + `glibc 2.44` ARM64 runtime (`PT_INTERP` + `$ORIGIN` RPATH + `@lydell/node-pty` + `sharp` + `ripgrep` + persistent V8 `NODE_COMPILE_CACHE`), hardware-backed **Android Keystore AES-256-GCM** secret sealing, and a complete **10-byte prefix-parity Android Bionic Linux userspace** (`/data/user/0/com.qw.ide/files/usr`) powered by **`qw-box` / `agy-box`**.
 
@@ -70,7 +71,7 @@ flowchart LR
 
 | Subsystem | Technical Implementation |
 | :--- | :--- |
-| **Desktop-Identical Qwen Code Experience** | Runs the authentic `QwenLM/qwen-code` `v0.29.1` daemon (`qwen serve --require-auth`) and built-in React Web Shell locally on `127.0.0.1:45217` — complete with multi-workspace sessions, `Classifier Approval` & interactive tool prompts, subagents, skills, slash commands, diff viewer, voice dictation (`getUserMedia`), Qwen OAuth, and custom OpenAI/Gemini/Anthropic-compatible API providers. |
+| **Desktop-Identical Qwen Code Experience** | Runs the authentic `QwenLM/qwen-code` `v0.29.2` daemon (`qwen serve --require-auth`) and built-in React Web Shell locally on `127.0.0.1:45217` — complete with multi-workspace sessions, **full Arabic (`العربية [ar]`) + RTL/BiDi UI & writing support**, `Classifier Approval` & interactive tool prompts, subagents, skills, slash commands, diff viewer, voice dictation (`getUserMedia`), Qwen OAuth, and custom OpenAI/Gemini/Anthropic-compatible API providers. |
 | **Native Rust + Zstandard Bootstrap (`libqw_bootstrap.so`)** | Memory-maps (`mmap` + `MADV_SEQUENTIAL`) `ZIP_STORED` `.tar.zst` archives directly from the APK, verifies SHA-256 in memory, streams Zstandard decompression (`qwen-core.tar.zst` in ~1.3s + `bootstrap.tar.zst` in ~0.5s), and performs in-place 31-byte ELF, symlink, and shebang prefix fixups (`< 1 ms` `VERSION_CODE`-guarded fast-path on daily launches). |
 | **Capability-Hardened Security &amp; Keystore Vault** | Seals a persistent 256-bit master secret in hardware **Android Keystore (`AES-256-GCM`)** passed strictly in memory (`QWEN_CREDENTIAL_SECRET`), binds a randomized WebView interface gated by a per-session 256-bit constant-time `bridgeAuthToken` scrubbed from `window`, enforces canonical Zip-Slip/symlink guards, and uses `0%` idle CPU `inotify` (`FileObserver`) IPC queues. |
 | **Native UI Integrations (Zero Floating Overlays)** | All Android features live natively inside Qwen Code's own UI via `patches/qwen-android-parity.patch` and `window.__QW_ANDROID_PLATFORM__`: **Pure Black Mode (OLED)** synced with Android system bars &amp; adaptive icons, **Storage Access Framework (SAF)** folder picker for `/storage/emulated/0/...`, **In-App GitHub Releases OTA Updater**, and **Chrome Custom Tabs OAuth** (`qwencode://oauth-success`). |
@@ -113,6 +114,7 @@ Browse, search, refresh, install, toggle, and remove **Native Android ARM64 MCP 
 | **AGY ADB Bridge** | `v1.0.1` | Standalone native Rust wireless ADB 6-digit pairing (`127.0.0.1:5555` offline TCP mode — **no external Shizuku app required**), zero-polling mDNS discovery, and Shizuku fallback. |
 | **GitHub MCP** | `v2.1.1` | 91 native ARM64 GitHub tools (repositories, PRs, code reviews, Issues, Actions CI/CD logs, security alerts) + native Bionic Git/GH OAuth bridge. |
 | **Chrome DevTools MCP** | `v1.10.4` | Headless native ARM64 Chromium automation via Chrome DevTools Protocol (DOM snapshots, network inspection, screenshots, and Core Web Vitals auditing). |
+| **AGY Office Studio (Rust ARM64)** | `v1.0.0` | 12 native Rust ARM64 Bionic MCP tools (zero Python, zero LibreOffice) to create, read, edit &amp; audit Word (`.docx`), Excel (`.xlsx` with live formulas), PowerPoint (`.pptx`), and native PDF 1.4 with APA 7 / IEEE / Vancouver / Corporate profiles. |
 | **Android CLI &amp; Science Suite** | `v1.0+` | On-device APK/DEX inspection, `logcat`/`dumpsys` telemetry, plus structured scientific computing &amp; research skills. |
 
 ---
@@ -143,14 +145,14 @@ Complete parity with Qwen Code's Workspace &amp; User settings architecture — 
 ## Installation &amp; Building From Source
 
 ### Option A — Install Official Signed Release APK (OTA-Enabled)
-1. Download `QwenCode-v0.29.1-r4.apk` from [**GitHub Releases**](https://github.com/Yhoanes/qwen-android/releases/latest).
+1. Download `QwenCode-v0.29.2-r1.apk` from [**GitHub Releases**](https://github.com/Yhoanes/qwen-android/releases/latest).
 2. Install on your Android phone or tablet (future releases update seamlessly in-place with signing-certificate SHA-256 verification without losing chats, credentials, or workspaces):
    ```bash
    # Via ADB from PC:
-   adb install -r QwenCode-v0.29.1-r4.apk
+   adb install -r QwenCode-v0.29.2-r1.apk
 
    # Or on-device via AGY ADB Bridge / Shizuku:
-   rish -c "pm install -r /sdcard/Download/QwenCode-v0.29.1-r4.apk"
+   rish -c "pm install -r /sdcard/Download/QwenCode-v0.29.2-r1.apk"
    ```
 
 ### Option B — Gradle-Free Deterministic Build Pipeline
@@ -162,10 +164,10 @@ Place your production signing configuration at `../.qwen-keystore/keystore.env` 
 git clone https://github.com/Yhoanes/qwen-android.git
 cd qwen-android
 
-# Release APK -> dist/QwenCode-v0.29.1-r4.apk (package: com.qw.ide, port: 45217, v1+v2+v3 RSA-4096 signed)
+# Release APK -> dist/QwenCode-v0.29.2-r1.apk (package: com.qw.ide, port: 45217, v1+v2+v3 RSA-4096 signed)
 bash build.sh
 
-# Side-by-Side Dev APK -> dist/QwenCode-Dev-v0.29.1-r4.apk (package: com.qw.dev, port: 45218)
+# Side-by-Side Dev APK -> dist/QwenCode-Dev-v0.29.2-r1.apk (package: com.qw.dev, port: 45218)
 bash build.sh --dev
 ```
 

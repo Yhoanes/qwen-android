@@ -330,10 +330,10 @@
       var host = getHost();
       try {
         if (host && typeof host.getAppVersion === "function") {
-          return host.getAppVersion() || "0.29.1-r4";
+          return host.getAppVersion() || "0.29.2-r1";
         }
       } catch (_) {}
-      return "0.29.1-r4";
+      return "0.29.2-r1";
     },
     getDaemonToken: function () {
       return SERVER_TOKEN || undefined;
@@ -476,16 +476,40 @@
     window.__QW_ANDROID_PLATFORM__ = platformAdapter;
   }
 
-  // 6. Lightweight Mobile CSS & Virtual Viewport Keyboard Adaptation
+  // 6. Lightweight Mobile CSS, BiDi/RTL Writing Support & Virtual Viewport Keyboard Adaptation
   function injectMobileCss() {
     if (document.getElementById("qw-android-mobile-css")) return;
     var st = document.createElement("style");
     st.id = "qw-android-mobile-css";
     st.textContent = [
       "button, a, [role='button'], [role='tab'], input, select, textarea { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }",
-      "html, body, #root { height: var(--qw-vvh, 100dvh) !important; max-height: var(--qw-vvh, 100dvh) !important; }"
+      "html, body, #root { height: var(--qw-vvh, 100dvh) !important; max-height: var(--qw-vvh, 100dvh) !important; }",
+      "textarea, input[type='text'], input[type='search'], [contenteditable='true'] { unicode-bidi: plaintext; }",
+      "[dir='rtl'] pre, [dir='rtl'] code, [dir='rtl'] .katex { direction: ltr; unicode-bidi: isolate; }"
     ].join("\n");
     (document.head || document.documentElement).appendChild(st);
+  }
+
+  function syncRtlAndBidi() {
+    try {
+      var shellRoot = document.querySelector("[data-web-shell-root]");
+      var shellDir = (shellRoot && shellRoot.getAttribute("dir")) || "";
+      if (shellDir === "rtl" || shellDir === "ltr") {
+        if (document.documentElement.getAttribute("dir") !== shellDir) {
+          document.documentElement.setAttribute("dir", shellDir);
+        }
+        if (document.body && document.body.getAttribute("dir") !== shellDir) {
+          document.body.setAttribute("dir", shellDir);
+        }
+      }
+      var inputs = document.querySelectorAll("textarea, input[type='text'], input[type='search'], [contenteditable='true']");
+      for (var i = 0; i < inputs.length; i++) {
+        var el = inputs[i];
+        if (!el.getAttribute("dir")) {
+          el.setAttribute("dir", "auto");
+        }
+      }
+    } catch (_) {}
   }
 
   function updateVisualViewport() {
@@ -581,6 +605,7 @@
         bootMountObs = null;
       }
       syncTheme();
+      syncRtlAndBidi();
     }, 180);
   }
 
@@ -588,6 +613,7 @@
     injectMobileCss();
     updateVisualViewport();
     syncTheme();
+    syncRtlAndBidi();
     var alreadyMounted = checkRootMounted();
 
     if (!alreadyMounted && typeof MutationObserver === "function") {
@@ -596,10 +622,13 @@
       bootMountObs.observe(rootEl, { childList: true, subtree: true });
     }
     if (typeof MutationObserver === "function" && document.documentElement) {
-      var themeObs = new MutationObserver(syncTheme);
+      var themeObs = new MutationObserver(function () {
+        syncTheme();
+        syncRtlAndBidi();
+      });
       themeObs.observe(document.documentElement, {
         attributes: true,
-        attributeFilter: ["class", "style"]
+        attributeFilter: ["class", "style", "dir"]
       });
     }
     setTimeout(signalReady, 6000);

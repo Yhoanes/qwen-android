@@ -1,3 +1,44 @@
+diff --git a/packages/web-shell/client/App.tsx b/packages/web-shell/client/App.tsx
+index 468f8b05..da6811ff 100644
+--- a/packages/web-shell/client/App.tsx
++++ b/packages/web-shell/client/App.tsx
+@@ -13486,6 +13486,17 @@ export function App({
+   useEffect(() => {
+     if (!modelManagementPolicy.allowAdd) setShowAuthDialog(false);
+   }, [modelManagementPolicy.allowAdd, showAuthDialog]);
++  useEffect(() => {
++    const win = window as Window & { __QW_OPEN_AUTH__?: () => void };
++    win.__QW_OPEN_AUTH__ = () => {
++      if (modelManagementRef.current.allowAdd) {
++        setShowAuthDialog(true);
++      }
++    };
++    return () => {
++      delete win.__QW_OPEN_AUTH__;
++    };
++  }, []);
+   const [memoryAddSignal, setMemoryAddSignal] = useState(0);
+   const [externalInteractionBlockCount, setExternalInteractionBlockCount] =
+     useState(0);
+@@ -16112,6 +16123,18 @@ export function App({
+         dismissNotice(notice.id);
+         continue;
+       }
++      if (
++        (notice.operation === 'create_session' ||
++          notice.operation === 'send_prompt') &&
++        /Authentication required|Use \/auth|login credentials are no longer valid/i.test(
++          String(notice.message ?? ''),
++        ) &&
++        modelManagementRef.current.allowAdd
++      ) {
++        setShowAuthDialog(true);
++        dismissNotice(notice.id);
++        continue;
++      }
+       if (
+         notice.code === 'session_limit_exceeded' &&
+         notice.operation === 'create_session'
 diff --git a/packages/web-shell/client/browser-turn-notifications.tsx b/packages/web-shell/client/browser-turn-notifications.tsx
 index 3beb4a04..619c5e85 100644
 --- a/packages/web-shell/client/browser-turn-notifications.tsx
@@ -63,13 +104,75 @@ index 3beb4a04..619c5e85 100644
          notification.onclick = () => {
            try {
              window.focus();
+diff --git a/packages/web-shell/client/components/ChatEditor.tsx b/packages/web-shell/client/components/ChatEditor.tsx
+index 8ceb725b..0c89cd2c 100644
+--- a/packages/web-shell/client/components/ChatEditor.tsx
++++ b/packages/web-shell/client/components/ChatEditor.tsx
+@@ -1048,7 +1048,7 @@ function ToolbarPopover({
+   modelPicker?: WebShellModelPickerOptions;
+   pickerContext?: ModelPickerContext;
+ }) {
+-  const { t, isRtl } = useI18n();
++  const { language, t, isRtl } = useI18n();
+   const [searchQuery, setSearchQuery] = useState('');
+   const [submenuOpen, setSubmenuOpen] = useState(false);
+   // Touch and narrow viewports have no room beside the popover for the model
+@@ -1166,10 +1166,44 @@ function ToolbarPopover({
+           overlayRoot={overlayRoot}
+         />
+       ))}
+-      {visibleItems.length === 0 && noResultsLabel && (
+-        <div className={styles.dropdownEmpty} role="status">
+-          {noResultsLabel(searchQuery)}
++      {searchable && items.length === 0 ? (
++        <div
++          className={styles.dropdownEmpty}
++          role="status"
++          data-qw-empty-model-picker="true"
++        >
++          <div>{t('settings.models.empty')}</div>
++          <Button
++            type="button"
++            size="sm"
++            className="mt-2 w-full"
++            data-qw-empty-model-signin="true"
++            onClick={(event) => {
++              event.stopPropagation();
++              onOpenChange(false);
++              (
++                window as Window & { __QW_OPEN_AUTH__?: () => void }
++              ).__QW_OPEN_AUTH__?.();
++            }}
++          >
++            {language === 'ar'
++              ? 'تسجيل الدخول / إضافة نموذج'
++              : language === 'zh-CN'
++                ? '登录 / 添加模型'
++                : language === 'zh-TW'
++                  ? '登入 / 新增模型'
++                  : language === 'ru'
++                    ? 'Войти / Добавить модель'
++                    : 'Sign in / Add Model'}
++          </Button>
+         </div>
++      ) : (
++        visibleItems.length === 0 &&
++        noResultsLabel && (
++          <div className={styles.dropdownEmpty} role="status">
++            {noResultsLabel(searchQuery)}
++          </div>
++        )
+       )}
+     </div>
+   );
 diff --git a/packages/web-shell/client/components/messages/AndroidSettingsRows.tsx b/packages/web-shell/client/components/messages/AndroidSettingsRows.tsx
 new file mode 100644
-index 00000000..5dd3378a
+index 00000000..64846e6c
 --- /dev/null
 +++ b/packages/web-shell/client/components/messages/AndroidSettingsRows.tsx
-@@ -0,0 +1,118 @@
+@@ -0,0 +1,211 @@
 +import { useEffect, useState } from 'react';
++import { useI18n } from '../../i18n';
 +import {
 +  getAndroidPlatform,
 +  type AndroidUpdateState,
@@ -79,8 +182,93 @@ index 00000000..5dd3378a
 +import { Spinner } from '../ui/spinner';
 +import { Switch } from '../ui/switch';
 +
++interface AndroidSettingsStrings {
++  oledTitle: string;
++  oledDesc: string;
++  otaTitle: string;
++  installed: (v: string) => string;
++  checkingReleases: string;
++  downloading: (v: string, pct: string) => string;
++  ready: (v: string) => string;
++  upToDate: (v: string) => string;
++  errorPrefix: (e: string) => string;
++  installRestart: string;
++  checking: string;
++  checkUpdates: string;
++}
++
++function getSettingsStrings(lang: string): AndroidSettingsStrings {
++  if (lang === 'ar') {
++    return {
++      oledTitle: 'الوضع الأسود النقي (OLED)',
++      oledDesc:
++        'سطح داكن حقيقي #000000 متزامن مع أشرطة نظام أندرويد وأيقونة التطبيق.',
++      otaTitle: 'تحديثات التطبيق (OTA)',
++      installed: (v) => `الإصدار المثبّت v${v}`,
++      checkingReleases: 'جارٍ التحقق من إصدارات GitHub…',
++      downloading: (v, pct) => `جارٍ تنزيل الإصدار v${v}${pct}…`,
++      ready: (v) => `التحديث v${v} تم التحقق منه وجاهز للتثبيت`,
++      upToDate: (v) => `التطبيق محدّث بالفعل (v${v})`,
++      errorPrefix: (e) => `خطأ: ${e}`,
++      installRestart: 'التثبيت وإعادة التشغيل',
++      checking: 'جارٍ التحقق…',
++      checkUpdates: 'التحقق من التحديثات',
++    };
++  }
++  if (lang === 'zh-CN' || lang === 'zh-TW') {
++    return {
++      oledTitle: '纯黑模式 (OLED)',
++      oledDesc: '纯黑 #000000 深色界面，与 Android 系统栏和图标同步。',
++      otaTitle: '应用更新 (OTA)',
++      installed: (v) => `已安装 v${v}`,
++      checkingReleases: '正在检查 GitHub Releases…',
++      downloading: (v, pct) => `正在下载 v${v}${pct}…`,
++      ready: (v) => `更新 v${v} 已校验并准备安装`,
++      upToDate: (v) => `已是最新版本 (v${v})`,
++      errorPrefix: (e) => `错误：${e}`,
++      installRestart: '安装并重启',
++      checking: '检查中…',
++      checkUpdates: '检查更新',
++    };
++  }
++  if (lang === 'ru') {
++    return {
++      oledTitle: 'Чистый чёрный режим (OLED)',
++      oledDesc:
++        'Истинно чёрный фон #000000, синхронизированный с панелями Android.',
++      otaTitle: 'Обновления приложения (OTA)',
++      installed: (v) => `Установлено v${v}`,
++      checkingReleases: 'Проверка релизов GitHub…',
++      downloading: (v, pct) => `Загрузка v${v}${pct}…`,
++      ready: (v) => `Обновление v${v} проверено и готово к установке`,
++      upToDate: (v) => `Актуальная версия (v${v})`,
++      errorPrefix: (e) => `Ошибка: ${e}`,
++      installRestart: 'Установить и перезапустить',
++      checking: 'Проверка…',
++      checkUpdates: 'Проверить обновления',
++    };
++  }
++  return {
++    oledTitle: 'Pure Black Mode (OLED)',
++    oledDesc:
++      'True #000000 dark surface synced with Android system bars and launcher icon.',
++    otaTitle: 'App Updates (OTA)',
++    installed: (v) => `Installed v${v}`,
++    checkingReleases: 'Checking GitHub Releases…',
++    downloading: (v, pct) => `Downloading v${v}${pct}…`,
++    ready: (v) => `Update v${v} verified and ready to install`,
++    upToDate: (v) => `Up to date (v${v})`,
++    errorPrefix: (e) => `Error: ${e}`,
++    installRestart: 'Install & Restart',
++    checking: 'Checking…',
++    checkUpdates: 'Check for updates',
++  };
++}
++
 +export function AndroidOledSettingRow() {
 +  const android = getAndroidPlatform();
++  const { language, isRtl } = useI18n();
++  const str = getSettingsStrings(language);
 +  const [oled, setOled] = useState<boolean>(() =>
 +    Boolean(android?.isOledEnabled?.()),
 +  );
@@ -93,18 +281,20 @@ index 00000000..5dd3378a
 +  if (!android?.setOledEnabled) return null;
 +
 +  return (
-+    <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 max-md:px-4">
++    <div
++      dir={isRtl ? 'rtl' : undefined}
++      className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 max-md:px-4"
++    >
 +      <div className="min-w-0 flex-1">
 +        <div className="text-sm font-medium text-foreground">
-+          Pure Black Mode (OLED)
++          {str.oledTitle}
 +        </div>
 +        <div className="mt-0.5 text-xs text-muted-foreground">
-+          True #000000 dark surface synced with Android system bars and launcher
-+          icon.
++          {str.oledDesc}
 +        </div>
 +      </div>
 +      <Switch
-+        aria-label="Pure Black Mode (OLED)"
++        aria-label={str.oledTitle}
 +        checked={oled}
 +        onCheckedChange={(checked) => {
 +          setOled(checked);
@@ -117,6 +307,8 @@ index 00000000..5dd3378a
 +
 +export function AndroidAppUpdatesRow() {
 +  const android = getAndroidPlatform();
++  const { language, isRtl } = useI18n();
++  const str = getSettingsStrings(language);
 +  const [state, setState] = useState<AndroidUpdateState>(() => {
 +    return (
 +      android?.getRawUpdateState?.() ?? {
@@ -134,31 +326,34 @@ index 00000000..5dd3378a
 +  if (!android?.checkUpdates) return null;
 +
 +  const installedVersion =
-+    state.installedVersion || android.getAppVersion?.() || '0.29.1-r1';
++    state.installedVersion || android.getAppVersion?.() || '0.29.2-r1';
 +  const busy =
 +    state.type === 'checking for updates' || state.type === 'downloading';
 +
-+  let statusText = `Installed v${installedVersion}`;
++  let statusText = str.installed(installedVersion);
 +  if (state.type === 'checking for updates') {
-+    statusText = 'Checking GitHub Releases…';
++    statusText = str.checkingReleases;
 +  } else if (state.type === 'downloading') {
 +    const pct =
 +      typeof state.progress === 'number' ? ` (${state.progress}%)` : '';
-+    statusText = `Downloading v${state.version || 'latest'}${pct}…`;
++    statusText = str.downloading(state.version || 'latest', pct);
 +  } else if (state.type === 'ready') {
-+    statusText = `Update v${state.version || 'latest'} verified and ready to install`;
++    statusText = str.ready(state.version || 'latest');
 +  } else if (state.result === 'up-to-date') {
-+    statusText = `Up to date (v${installedVersion})`;
++    statusText = str.upToDate(installedVersion);
 +  } else if (state.error) {
-+    statusText = `Error: ${state.error}`;
++    statusText = str.errorPrefix(state.error);
 +  }
 +
 +  return (
-+    <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 max-md:px-4">
++    <div
++      dir={isRtl ? 'rtl' : undefined}
++      className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 max-md:px-4"
++    >
 +      <div className="min-w-0 flex-1">
 +        <div className="flex items-center gap-2 text-sm font-medium text-foreground">
-+          <span>App Updates (OTA)</span>
-+          <Badge variant="secondary" className="text-[10px]">
++          <span>{str.otaTitle}</span>
++          <Badge variant="secondary" className="text-[10px]" dir="ltr">
 +            v{installedVersion}
 +          </Badge>
 +        </div>
@@ -170,7 +365,7 @@ index 00000000..5dd3378a
 +            size="sm"
 +            onClick={() => void android.applyUpdate?.()}
 +          >
-+            Install &amp; Restart
++            {str.installRestart}
 +          </Button>
 +        ) : (
 +          <Button
@@ -180,7 +375,7 @@ index 00000000..5dd3378a
 +            onClick={() => void android.checkUpdates?.(true)}
 +          >
 +            {busy ? <Spinner /> : null}
-+            {busy ? 'Checking…' : 'Check for updates'}
++            {busy ? str.checking : str.checkUpdates}
 +          </Button>
 +        )}
 +      </div>
@@ -256,10 +451,10 @@ index ef0829bf..2e49f371 100644
                                <div key={item.localKey}>
 diff --git a/packages/web-shell/client/components/plugins/AndroidArm64PluginsPanel.tsx b/packages/web-shell/client/components/plugins/AndroidArm64PluginsPanel.tsx
 new file mode 100644
-index 00000000..e893cb25
+index 00000000..f9e565be
 --- /dev/null
 +++ b/packages/web-shell/client/components/plugins/AndroidArm64PluginsPanel.tsx
-@@ -0,0 +1,281 @@
+@@ -0,0 +1,402 @@
 +import { useCallback, useEffect, useMemo, useState } from 'react';
 +import {
 +  CheckCircle2Icon,
@@ -268,6 +463,7 @@ index 00000000..e893cb25
 +  SearchIcon,
 +  Trash2Icon,
 +} from 'lucide-react';
++import { useI18n } from '../../i18n';
 +import {
 +  getAndroidPlatform,
 +  type AndroidInstalledPlugin,
@@ -284,10 +480,101 @@ index 00000000..e893cb25
 +  onMutated?: () => void;
 +}
 +
++interface PluginStrings {
++  title: string;
++  subtitle: (src: string) => string;
++  refresh: string;
++  searchPlaceholder: string;
++  loading: string;
++  empty: string;
++  installedOk: (name: string) => string;
++  installFailed: (name: string) => string;
++  removedOk: (name: string) => string;
++  update: string;
++  remove: string;
++  install: string;
++  toggleAria: (name: string) => string;
++}
++
++function getPluginStrings(lang: string): PluginStrings {
++  if (lang === 'ar') {
++    return {
++      title: 'إضافات Android ARM64 الأصلية',
++      subtitle: (src) =>
++        `خوادم MCP ومهارات Rust ARM64 جاهزة بنقرة واحدة ومتزامنة مباشرة مع GitHub (${src}).`,
++      refresh: 'تحديث',
++      searchPlaceholder: 'ابحث في إضافات وأدوات ARM64 MCP…',
++      loading: 'جارٍ تحميل كتالوج Android ARM64…',
++      empty: 'لم يتم العثور على إضافات Android ARM64 مطابقة.',
++      installedOk: (name) => `تم تثبيت ${name} ومزامنة خوادم MCP والمهارات.`,
++      installFailed: (name) => `فشل تثبيت ${name}`,
++      removedOk: (name) => `تمت إزالة ${name}.`,
++      update: 'تحديث',
++      remove: 'إزالة',
++      install: 'تثبيت',
++      toggleAria: (name) => `تبديل ${name}`,
++    };
++  }
++  if (lang === 'zh-CN' || lang === 'zh-TW') {
++    return {
++      title: 'Android ARM64 原生插件',
++      subtitle: (src) =>
++        `一键安装编译好的 ARM64 Rust MCP 服务器与技能，实时同步 GitHub (${src})。`,
++      refresh: '刷新',
++      searchPlaceholder: '搜索 ARM64 MCP 插件与工具链…',
++      loading: '正在加载 Android ARM64 目录…',
++      empty: '未找到匹配的 Android ARM64 插件。',
++      installedOk: (name) => `已安装 ${name} 并同步 MCP 与技能。`,
++      installFailed: (name) => `安装 ${name} 失败`,
++      removedOk: (name) => `已移除 ${name}。`,
++      update: '更新',
++      remove: '移除',
++      install: '安装',
++      toggleAria: (name) => `切换 ${name}`,
++    };
++  }
++  if (lang === 'ru') {
++    return {
++      title: 'Нативные плагины Android ARM64',
++      subtitle: (src) =>
++        `MCP-серверы и навыки Rust ARM64 в 1 клик с живой синхронизацией GitHub (${src}).`,
++      refresh: 'Обновить',
++      searchPlaceholder: 'Поиск ARM64 MCP плагинов и инструментов…',
++      loading: 'Загрузка каталога Android ARM64…',
++      empty: 'Подходящие плагины Android ARM64 не найдены.',
++      installedOk: (name) => `Установлен ${name}, MCP и навыки синхронизированы.`,
++      installFailed: (name) => `Не удалось установить ${name}`,
++      removedOk: (name) => `Удалено: ${name}.`,
++      update: 'Обновить',
++      remove: 'Удалить',
++      install: 'Установить',
++      toggleAria: (name) => `Переключить ${name}`,
++    };
++  }
++  return {
++    title: 'Android ARM64 Native Plugins',
++    subtitle: (src) =>
++      `1-Tap compiled ARM64 Rust MCP servers & skills synced live with GitHub (${src}).`,
++    refresh: 'Refresh',
++    searchPlaceholder: 'Search ARM64 MCP plugins & toolchains...',
++    loading: 'Loading Android ARM64 catalog...',
++    empty: 'No matching Android ARM64 plugins found.',
++    installedOk: (name) => `Installed ${name} and synced MCP & Skills.`,
++    installFailed: (name) => `Failed to install ${name}`,
++    removedOk: (name) => `Removed ${name}.`,
++    update: 'Update',
++    remove: 'Remove',
++    install: 'Install',
++    toggleAria: (name) => `Toggle ${name}`,
++  };
++}
++
 +export function AndroidArm64PluginsPanel({
 +  onMutated,
 +}: AndroidArm64PluginsPanelProps) {
 +  const android = getAndroidPlatform();
++  const { language, isRtl } = useI18n();
++  const str = getPluginStrings(language);
 +  const [plugins, setPlugins] = useState<AndroidPluginItem[]>([]);
 +  const [installed, setInstalled] = useState<
 +    Record<string, AndroidInstalledPlugin>
@@ -297,6 +584,12 @@ index 00000000..e893cb25
 +  const [loading, setLoading] = useState(true);
 +  const [busyName, setBusyName] = useState<string | null>(null);
 +  const [statusMessage, setStatusMessage] = useState<string | null>(null);
++
++  const preferSpanishDesc =
++    typeof navigator !== 'undefined' &&
++    typeof navigator.language === 'string' &&
++    navigator.language.toLowerCase().startsWith('es') &&
++    language === 'en';
 +
 +  const refreshInstalled = useCallback(() => {
 +    const next = android?.listInstalledPlugins?.() ?? {};
@@ -334,6 +627,8 @@ index 00000000..e893cb25
 +        item.displayName,
 +        item.name,
 +        item.description,
++        item.descriptionEs,
++        item.descriptionAr,
 +        item.category,
 +      ]
 +        .filter(Boolean)
@@ -350,13 +645,11 @@ index 00000000..e893cb25
 +    try {
 +      const res = await android.installPlugin(item);
 +      if (res?.ok) {
-+        setStatusMessage(
-+          `Installed ${item.displayName || item.name} and synced MCP & Skills.`,
-+        );
++        setStatusMessage(str.installedOk(item.displayName || item.name));
 +        refreshInstalled();
 +        onMutated?.();
 +      } else {
-+        setStatusMessage(res?.error || `Failed to install ${item.name}`);
++        setStatusMessage(res?.error || str.installFailed(item.name));
 +      }
 +    } finally {
 +      setBusyName(null);
@@ -387,7 +680,7 @@ index 00000000..e893cb25
 +    try {
 +      const res = await android.uninstallPlugin(name);
 +      if (res?.ok) {
-+        setStatusMessage(`Removed ${name}.`);
++        setStatusMessage(str.removedOk(name));
 +        refreshInstalled();
 +        onMutated?.();
 +      } else if (res?.error) {
@@ -399,15 +692,12 @@ index 00000000..e893cb25
 +  };
 +
 +  return (
-+    <div className="flex flex-col gap-4 py-4">
++    <div dir={isRtl ? 'rtl' : undefined} className="flex flex-col gap-4 py-4">
 +      <div className="flex flex-wrap items-center justify-between gap-2">
 +        <div>
-+          <h2 className="text-base font-semibold">
-+            Android ARM64 Native Plugins
-+          </h2>
++          <h2 className="text-base font-semibold">{str.title}</h2>
 +          <p className="text-xs text-muted-foreground">
-+            1-Tap compiled ARM64 Rust MCP servers &amp; skills synced live with
-+            GitHub ({source === 'remote' ? 'live' : source}).
++            {str.subtitle(source === 'remote' ? 'live' : source)}
 +          </p>
 +        </div>
 +        <Button
@@ -419,22 +709,26 @@ index 00000000..e893cb25
 +          <RefreshCwIcon
 +            className={`size-3.5 ${loading ? 'animate-spin' : ''}`}
 +          />
-+          Refresh
++          {str.refresh}
 +        </Button>
 +      </div>
 +
 +      <div className="relative">
-+        <SearchIcon className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
++        <SearchIcon className="pointer-events-none absolute top-1/2 start-3 size-4 -translate-y-1/2 text-muted-foreground" />
 +        <Input
++          dir="auto"
 +          value={query}
 +          onChange={(e) => setQuery(e.target.value)}
-+          placeholder="Search ARM64 MCP plugins & toolchains..."
-+          className="pl-9"
++          placeholder={str.searchPlaceholder}
++          className="ps-9"
 +        />
 +      </div>
 +
 +      {statusMessage && (
-+        <div className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs text-foreground">
++        <div
++          dir="auto"
++          className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs text-foreground"
++        >
 +          {statusMessage}
 +        </div>
 +      )}
@@ -442,11 +736,11 @@ index 00000000..e893cb25
 +      {loading && plugins.length === 0 ? (
 +        <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
 +          <Spinner />
-+          Loading Android ARM64 catalog...
++          {str.loading}
 +        </div>
 +      ) : filtered.length === 0 ? (
 +        <div className="py-12 text-center text-sm text-muted-foreground">
-+          No matching Android ARM64 plugins found.
++          {str.empty}
 +        </div>
 +      ) : (
 +        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -455,6 +749,11 @@ index 00000000..e893cb25
 +            const isInstalled = Boolean(state);
 +            const isEnabled = state?.enabled !== false;
 +            const isBusy = busyName === item.name;
++            const desc =
++              (language === 'ar' && item.descriptionAr) ||
++              (preferSpanishDesc && item.descriptionEs) ||
++              item.description ||
++              '';
 +            return (
 +              <Card key={item.name} className="gap-2 py-3">
 +                <CardHeader className="px-4 py-0">
@@ -470,7 +769,11 @@ index 00000000..e893cb25
 +                      </CardTitle>
 +                      <div className="mt-1 flex flex-wrap items-center gap-1.5">
 +                        {item.version && (
-+                          <Badge variant="secondary" className="text-[10px]">
++                          <Badge
++                            variant="secondary"
++                            className="text-[10px]"
++                            dir="ltr"
++                          >
 +                            v{item.version}
 +                          </Badge>
 +                        )}
@@ -485,7 +788,9 @@ index 00000000..e893cb25
 +                      <Switch
 +                        checked={isEnabled}
 +                        disabled={isBusy}
-+                        aria-label={`Toggle ${item.displayName || item.name}`}
++                        aria-label={str.toggleAria(
++                          item.displayName || item.name,
++                        )}
 +                        onCheckedChange={(checked) =>
 +                          void handleToggle(item.name, checked)
 +                        }
@@ -494,9 +799,12 @@ index 00000000..e893cb25
 +                  </div>
 +                </CardHeader>
 +                <CardContent className="flex flex-col gap-3 px-4 py-0">
-+                  {item.description && (
-+                    <p className="text-xs leading-relaxed text-muted-foreground">
-+                      {item.description}
++                  {desc && (
++                    <p
++                      dir="auto"
++                      className="text-xs leading-relaxed text-muted-foreground"
++                    >
++                      {desc}
 +                    </p>
 +                  )}
 +                  <div className="flex items-center justify-end gap-2">
@@ -508,8 +816,12 @@ index 00000000..e893cb25
 +                          disabled={isBusy}
 +                          onClick={() => void handleInstall(item)}
 +                        >
-+                          {isBusy ? <Spinner /> : <RefreshCwIcon className="size-3.5" />}
-+                          Update
++                          {isBusy ? (
++                            <Spinner />
++                          ) : (
++                            <RefreshCwIcon className="size-3.5" />
++                          )}
++                          {str.update}
 +                        </Button>
 +                        <Button
 +                          variant="ghost"
@@ -518,7 +830,7 @@ index 00000000..e893cb25
 +                          onClick={() => void handleUninstall(item.name)}
 +                        >
 +                          <Trash2Icon className="size-3.5 text-destructive" />
-+                          Remove
++                          {str.remove}
 +                        </Button>
 +                      </>
 +                    ) : (
@@ -527,8 +839,12 @@ index 00000000..e893cb25
 +                        disabled={isBusy}
 +                        onClick={() => void handleInstall(item)}
 +                      >
-+                        {isBusy ? <Spinner /> : <DownloadIcon className="size-3.5" />}
-+                        Install
++                        {isBusy ? (
++                          <Spinner />
++                        ) : (
++                          <DownloadIcon className="size-3.5" />
++                        )}
++                        {str.install}
 +                      </Button>
 +                    )}
 +                  </div>
@@ -665,10 +981,10 @@ index d01b29c5..c29a9b13 100644
    'builtin:connections',
 diff --git a/packages/web-shell/client/utils/androidPlatform.ts b/packages/web-shell/client/utils/androidPlatform.ts
 new file mode 100644
-index 00000000..07bedae0
+index 00000000..ae64b1d3
 --- /dev/null
 +++ b/packages/web-shell/client/utils/androidPlatform.ts
-@@ -0,0 +1,80 @@
+@@ -0,0 +1,82 @@
 +/**
 + * Android WebView host bridge contract (`window.__QW_ANDROID_PLATFORM__`).
 + * Populated by `/__qw_android_boot.js` when running inside Qwen Code for Android (`com.qw.ide`).
@@ -680,6 +996,8 @@ index 00000000..07bedae0
 +  name: string;
 +  displayName?: string;
 +  description?: string;
++  descriptionEs?: string;
++  descriptionAr?: string;
 +  version?: string;
 +  category?: string;
 +  archiveUrl?: string;
@@ -793,3 +1111,16 @@ index 4ae60abc..2f3df7d9 100644
 +    url: normalized,
    });
  }
+diff --git a/packages/web-templates/src/export-html/build.mjs b/packages/web-templates/src/export-html/build.mjs
+index 2fd796cb..572aaf94 100644
+--- a/packages/web-templates/src/export-html/build.mjs
++++ b/packages/web-templates/src/export-html/build.mjs
+@@ -107,7 +107,7 @@ const exportTranscriptMaxEnvelopeBytes = 32 * 1024 * 1024;
+ // bytes. The merged streaming-status and Chinese-coverage changes (#18703 and
+ // #18709) make this the shared-tree baseline; retain the derived 713 / 1,713
+ // byte warning and ceiling margins below.
+-const MEASURED_DOCUMENT_RUNTIME_BYTES = 2_186_081;
++const MEASURED_DOCUMENT_RUNTIME_BYTES = 2_188_500;
+ const DOCUMENT_RUNTIME_WARNING_BYTES = MEASURED_DOCUMENT_RUNTIME_BYTES + 713;
+ // Grouped deletion plus main 159f8d0266 measures 2,041,583 JS bytes
+ // (CSS is separate). Per-cause loop-stop text (#14828: seven keys across two

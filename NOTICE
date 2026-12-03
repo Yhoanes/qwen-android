@@ -6,7 +6,7 @@ This product includes software from the following projects:
 1. Qwen Code (https://github.com/QwenLM/qwen-code)
    Copyright (c) Alibaba Cloud / QwenLM
    Licensed under the Apache License, Version 2.0.
-   Bundled version: v0.29.1 (commit f074366e6aa1591da67d8e49f2153971351bb274)
+   Bundled version: v0.29.2 (commit d1178f44bc25afba7397183f89b1b2bdf57c5870)
    Android Web Shell parity modifications are documented in patches/qwen-android-parity.patch.
 
 2. Android Standalone Native Bionic/glibc Host Architecture
