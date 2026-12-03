@@ -9,7 +9,7 @@
   <p><font color="#7d8590">Standalone <b>Qwen Code (<code>QwenLM/qwen-code v0.29.2</code>)</b> autonomous coding agent IDE &amp; native <b>ARM64 Android</b> APK — created and engineered by <a href="https://github.com/Yhoanes"><b>Yhoanes</b></a> (zero PRoot, zero Electron, zero cloud relay, zero Gradle).</font></p>
 
   <p>
-    <code>v0.29.2-r1</code> &nbsp;&bull;&nbsp;
+    <code>v0.29.2-r2</code> &nbsp;&bull;&nbsp;
     <code>Android 9.0+ (API 28+)</code> &nbsp;&bull;&nbsp;
     <code>Direct Kernel execve() ARM64</code> &nbsp;&bull;&nbsp;
     <code>Android Keystore AES-256-GCM</code> &nbsp;&bull;&nbsp;
@@ -39,7 +39,7 @@
 
 ## Architectural Overview
 
-**Qwen Code for Android (`v0.29.2-r1`)** brings Alibaba / QwenLM's official open-source **Qwen Code (`qwen serve` + React Web Shell + ACP/MCP/Skills/Subagents/PTY engine)** directly to Android phones and tablets as a self-contained `93 MB` native ARM64 APK (`com.qw.ide`).
+**Qwen Code for Android (`v0.29.2-r2`)** brings Alibaba / QwenLM's official open-source **Qwen Code (`qwen serve` + React Web Shell + ACP/MCP/Skills/Subagents/PTY engine)** directly to Android phones and tablets as a self-contained `93 MB` native ARM64 APK (`com.qw.ide`).
 
 Instead of slow `proot-distro` containers, emulated Linux VMs, or remote SSH relays, **Qwen Code for Android** executes directly on mobile ARM64 silicon via Linux kernel `execve()`: combining a zero-dependency **Native Rust + Zstandard JNI bootstrap engine (`libqw_bootstrap.so`)**, an isolated `Node.js v24 LTS` + `glibc 2.44` ARM64 runtime (`PT_INTERP` + `$ORIGIN` RPATH + `@lydell/node-pty` + `sharp` + `ripgrep` + persistent V8 `NODE_COMPILE_CACHE`), hardware-backed **Android Keystore AES-256-GCM** secret sealing, and a complete **10-byte prefix-parity Android Bionic Linux userspace** (`/data/user/0/com.qw.ide/files/usr`) powered by **`qw-box` / `agy-box`**.
 
@@ -145,14 +145,14 @@ Complete parity with Qwen Code's Workspace &amp; User settings architecture — 
 ## Installation &amp; Building From Source
 
 ### Option A — Install Official Signed Release APK (OTA-Enabled)
-1. Download `QwenCode-v0.29.2-r1.apk` from [**GitHub Releases**](https://github.com/Yhoanes/qwen-android/releases/latest).
+1. Download `QwenCode-v0.29.2-r2.apk` from [**GitHub Releases**](https://github.com/Yhoanes/qwen-android/releases/latest).
 2. Install on your Android phone or tablet (future releases update seamlessly in-place with signing-certificate SHA-256 verification without losing chats, credentials, or workspaces):
    ```bash
    # Via ADB from PC:
-   adb install -r QwenCode-v0.29.2-r1.apk
+   adb install -r QwenCode-v0.29.2-r2.apk
 
    # Or on-device via AGY ADB Bridge / Shizuku:
-   rish -c "pm install -r /sdcard/Download/QwenCode-v0.29.2-r1.apk"
+   rish -c "pm install -r /sdcard/Download/QwenCode-v0.29.2-r2.apk"
    ```
 
 ### Option B — Gradle-Free Deterministic Build Pipeline
@@ -164,10 +164,10 @@ Place your production signing configuration at `../.qwen-keystore/keystore.env` 
 git clone https://github.com/Yhoanes/qwen-android.git
 cd qwen-android
 
-# Release APK -> dist/QwenCode-v0.29.2-r1.apk (package: com.qw.ide, port: 45217, v1+v2+v3 RSA-4096 signed)
+# Release APK -> dist/QwenCode-v0.29.2-r2.apk (package: com.qw.ide, port: 45217, v1+v2+v3 RSA-4096 signed)
 bash build.sh
 
-# Side-by-Side Dev APK -> dist/QwenCode-Dev-v0.29.2-r1.apk (package: com.qw.dev, port: 45218)
+# Side-by-Side Dev APK -> dist/QwenCode-Dev-v0.29.2-r2.apk (package: com.qw.dev, port: 45218)
 bash build.sh --dev
 ```
 

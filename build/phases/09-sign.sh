@@ -4,7 +4,11 @@
 #
 
 log "[11/12] zipalign + apksigner sign"
-zipalign -f -p 4 "$BUILD_DIR/unaligned.apk" "$BUILD_DIR/aligned.apk"
+if zipalign 2>&1 | grep -q -- '-P <pagesize_kb>'; then
+    zipalign -f -P 16 4 "$BUILD_DIR/unaligned.apk" "$BUILD_DIR/aligned.apk"
+else
+    zipalign -f -p 4 "$BUILD_DIR/unaligned.apk" "$BUILD_DIR/aligned.apk"
+fi
 
 SIGN_KS="$KEYSTORE"
 SIGN_ALIAS="$KEY_ALIAS"

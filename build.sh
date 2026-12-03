@@ -7,7 +7,7 @@
 #   web/ -> assets/web/{__qw_android_boot.js,__qw_plugins_catalog.json,qwen-icon.png}
 #   env/{pkg,overlay,bootstrap} -> assets/env/*
 #   gen_android_config + aapt (R.java) -> javac -> d8 -> aapt -> zip (-0 archives)
-#   -> zipalign -> apksigner -> dist/QwenCode-v0.29.1-r1.apk -> apksigner verify
+#   -> zipalign -> apksigner -> dist/QwenCode-v0.29.2-r2.apk -> apksigner verify
 #
 # Flags:
 #   --dev   build side-by-side dev edition (com.qw.dev, Qwen Code Dev, port 45218)

@@ -16,8 +16,14 @@ RUST_LIB_RS="$RUST_BOOTSTRAP_DIR/src/lib.rs"
 [ -f "$JNI_SHIM_C" ]    || die "jni_shim.c missing: $JNI_SHIM_C"
 [ -f "$RUST_LIB_RS" ]   || die "lib.rs missing: $RUST_LIB_RS"
 
-RUST_WORK_BASE="$BUILD_DIR/rust-obj"
-mkdir -p "$RUST_WORK_BASE"
+if [ -n "${TMPDIR:-}" ] && [ -d "${TMPDIR}" ]; then
+    RUST_WORK_BASE="$TMPDIR"
+elif [ -n "${PREFIX:-}" ] && [ -d "${PREFIX}/tmp" ]; then
+    RUST_WORK_BASE="${PREFIX}/tmp"
+else
+    RUST_WORK_BASE="$BUILD_DIR/rust-obj"
+    mkdir -p "$RUST_WORK_BASE"
+fi
 RUST_WORK="$(mktemp -d "$RUST_WORK_BASE/qw-rust-bootstrap.XXXXXX")"
 RUST_WORK="$(native_path "$RUST_WORK")"
 trap 'rm -rf "$RUST_WORK"' EXIT
@@ -40,7 +46,7 @@ if [ -n "${ANDROID_NDK_HOME:-}" ]; then
 fi
 
 if [ -n "$NDK_CLANG" ]; then
-    log "  cross-compiling via NDK clang ($NDK_CLANG) + rustc --target aarch64-linux-android"
+    log "  cross-compiling via NDK clang ($NDK_CLANG) + rustc --target aarch64-linux-android (16 KB page-aligned, -lse)"
     "$NDK_CLANG" --target="aarch64-linux-android${MIN_API}" \
         -O3 -fPIC -Wall -Wextra -Werror \
         -c "$JNI_SHIM_C" \
@@ -52,14 +58,17 @@ if [ -n "$NDK_CLANG" ]; then
         -C opt-level=3 \
         -C codegen-units=1 \
         -C lto=fat \
-        -C target-feature=+lse,+crc \
+        -C panic=abort \
+        -C target-feature=-lse \
         -C strip=symbols \
         -C link-arg="$RUST_WORK/jni_shim.o" \
+        -C link-arg=-Wl,-z,max-page-size=16384 \
         -C link-arg=-Wl,-soname,libqw_bootstrap.so \
         -L "$RUST_WORK" \
         "$RUST_LIB_RS" \
         -o "$RUST_WORK/libqw_bootstrap.so"
 else
+    log "  compiling natively via clang + rustc (16 KB page-aligned, -lse)"
     SYS_INC="${PREFIX:-/data/user/0/com.qw.ide/files/usr}/include"
     clang -O3 -fPIC -Wall -Wextra -Werror \
         -I"$SYS_INC" \
@@ -70,9 +79,11 @@ else
         -C opt-level=3 \
         -C codegen-units=1 \
         -C lto=fat \
-        -C target-feature=+lse,+crc \
+        -C panic=abort \
+        -C target-feature=-lse \
         -C strip=symbols \
         -C link-arg="$RUST_WORK/jni_shim.o" \
+        -C link-arg=-Wl,-z,max-page-size=16384 \
         -C link-arg=-Wl,-soname,libqw_bootstrap.so \
         -L "$RUST_WORK" \
         "$RUST_LIB_RS" \

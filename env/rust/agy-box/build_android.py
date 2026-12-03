@@ -52,6 +52,18 @@ def inspect_elf(path: str):
     e_type, e_machine = struct.unpack_from("<HH", data, 0x10)
     assert e_machine == 0xB7, f"Expected EM_AARCH64 (0xB7), got {hex(e_machine)}"
 
+    # Ensure 16 KB PT_LOAD segment alignment (Android 15/16/17+ 16 KB page-size kernels)
+    e_phoff = struct.unpack_from("<Q", data, 32)[0]
+    e_phentsize, e_phnum = struct.unpack_from("<HH", data, 54)
+    for i in range(e_phnum):
+        poff = e_phoff + i * e_phentsize
+        if struct.unpack_from("<I", data, poff)[0] == 1:  # PT_LOAD
+            p_offset, p_vaddr = struct.unpack_from("<QQ", data, poff + 8)
+            p_align = struct.unpack_from("<Q", data, poff + 48)[0]
+            assert p_align >= 0x4000 and ((p_vaddr - p_offset) & 0x3FFF) == 0, (
+                f"PT_LOAD segment {i} is not 16 KB aligned (p_align={hex(p_align)})"
+            )
+
     # Ensure no contiguous foreign prefix literal sits in .rodata
     forbidden = (b"/data/data/" + b"com.termux" + b"/files/usr")
     assert forbidden not in data, "Forbidden literal foreign prefix found in ELF .rodata!"
@@ -61,13 +73,46 @@ def inspect_elf(path: str):
     allowed_bionic = {"libc.so", "libm.so", "libdl.so", "ld-android.so"}
     # Filter to actual SONAME-like strings near dynstr (check using llvm-readobj if available)
     size_kb = len(data) / 1024.0
-    print(f"[agy-box] Verified ELF64 EM_AARCH64 ({size_kb:.1f} KB, e_type={e_type})")
+    print(f"[agy-box] Verified ELF64 EM_AARCH64 + 16 KB PT_LOAD ({size_kb:.1f} KB, e_type={e_type})")
     return so_refs
 
 
 def main():
     crate_dir = os.path.dirname(os.path.abspath(__file__))
-    ndk_bin = find_ndk_llvm_bin()
+    rustflags = "-C target-feature=-lse -C link-arg=-Wl,-z,max-page-size=16384"
+    env = os.environ.copy()
+
+    # Support native on-device Android ARM64 compilation when NDK is not installed
+    try:
+        ndk_bin = find_ndk_llvm_bin()
+    except RuntimeError:
+        ndk_bin = ""
+
+    if not ndk_bin and platform.machine().lower() in ("aarch64", "arm64") and os.path.isfile("/system/bin/linker64"):
+        prefix = env.get("PREFIX", "/data/user/0/com.agy/files/usr")
+        tmp_base = env.get("TMPDIR") or os.path.join(prefix, "tmp")
+        target_dir = os.path.join(tmp_base, "agy-box-target")
+        os.makedirs(target_dir, exist_ok=True)
+        env["CARGO_TARGET_DIR"] = target_dir
+        env["RUSTFLAGS"] = rustflags
+        cargo_exe = shutil.which("cargo", path=env.get("PATH")) or "cargo"
+        print(f"[agy-box] Compiling natively on Android ARM64 (target_dir={target_dir})")
+        subprocess.check_call([cargo_exe, "build", "--release"], cwd=crate_dir, env=env)
+        built_elf = os.path.join(target_dir, "release", "agy-box")
+        patchelf = shutil.which("patchelf", path=env.get("PATH"))
+        if patchelf:
+            subprocess.check_call([patchelf, "--remove-rpath", built_elf], env=env)
+        inspect_elf(built_elf)
+        overlay_dst = os.path.normpath(os.path.join(crate_dir, "..", "..", "overlay", "bin", "agy-box"))
+        os.makedirs(os.path.dirname(overlay_dst), exist_ok=True)
+        shutil.copy2(built_elf, overlay_dst)
+        shutil.rmtree(target_dir, ignore_errors=True)
+        print(f"[agy-box] Installed -> {overlay_dst}")
+        return 0
+
+    if not ndk_bin:
+        raise RuntimeError("Android NDK LLVM toolchain not found")
+
     is_win = platform.system().lower().startswith("win")
     clang_ext = ".cmd" if is_win else ""
     exe_ext = ".exe" if is_win else ""
@@ -81,7 +126,6 @@ def main():
     llvm_ar = os.path.join(ndk_bin, f"llvm-ar{exe_ext}")
     llvm_readobj = os.path.join(ndk_bin, f"llvm-readobj{exe_ext}")
 
-    env = os.environ.copy()
     cargo_bin = os.path.join(os.path.expanduser("~"), ".cargo", "bin")
     llvm_mingw = os.path.expandvars(
         r"%LOCALAPPDATA%\Microsoft\WinGet\Packages\MartinStorsjo.LLVM-MinGW.UCRT_Microsoft.Winget.Source_8wekyb3d8bbwe\llvm-mingw-20261020-ucrt-x86_64\bin"
@@ -91,7 +135,7 @@ def main():
     env["CC_aarch64_linux_android"] = clang24
     env["AR_aarch64_linux_android"] = llvm_ar
     env["CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER"] = clang24
-    env["CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS"] = "-C target-feature=-lse"
+    env["CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS"] = rustflags
 
     cargo_exe = shutil.which("cargo", path=env["PATH"]) or "cargo"
     print(f"[agy-box] Using NDK linker: {clang24}")

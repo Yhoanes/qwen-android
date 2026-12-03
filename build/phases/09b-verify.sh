@@ -70,15 +70,42 @@ with zipfile.ZipFile(apk, "r") as z:
     if forbidden:
         sys.exit("[verify] FAIL obsolete/mangled tar entries in APK: %r" % forbidden)
 
-    # 1. Verify native ARM64 JNI libraries (ELF64 AArch64 + ZIP_STORED)
-    for so_name in ("lib/arm64-v8a/libzstd.so", "lib/arm64-v8a/libqw_bootstrap.so"):
-        so_info = z.getinfo(so_name)
-        if so_info.compress_type != zipfile.ZIP_STORED:
-            sys.exit("[verify] FAIL %s must be ZIP_STORED" % so_name)
-        so_hdr = z.read(so_name)[:64]
-        if so_hdr[:4] != b"\x7fELF" or so_hdr[4] != 2 or so_hdr[18] != 0xb7:
-            sys.exit("[verify] FAIL %s is not ELF64 AArch64" % so_name)
-    print("[verify] lib/arm64-v8a/{libzstd.so,libqw_bootstrap.so} ELF64 AArch64 + ZIP_STORED ok")
+    # 1. Verify native ARM64 JNI libraries + agy-box (ELF64 AArch64 + ZIP_STORED + 16 KB PT_LOAD alignment)
+    import struct
+    with open(apk, "rb") as raw_apk:
+        for so_name in ("lib/arm64-v8a/libzstd.so", "lib/arm64-v8a/libqw_bootstrap.so"):
+            so_info = z.getinfo(so_name)
+            if so_info.compress_type != zipfile.ZIP_STORED:
+                sys.exit("[verify] FAIL %s must be ZIP_STORED" % so_name)
+            raw_apk.seek(so_info.header_offset)
+            lhdr = raw_apk.read(30)
+            l_fn, l_ex = struct.unpack_from("<HH", lhdr, 26)
+            data_off = so_info.header_offset + 30 + l_fn + l_ex
+            if data_off % 4096 != 0:
+                sys.exit("[verify] FAIL %s APK data offset %d is not 4 KB page-aligned" % (so_name, data_off))
+            so_bytes = z.read(so_name)
+            if so_bytes[:4] != b"\x7fELF" or so_bytes[4] != 2 or so_bytes[18] != 0xb7:
+                sys.exit("[verify] FAIL %s is not ELF64 AArch64" % so_name)
+            e_phoff = struct.unpack_from("<Q", so_bytes, 32)[0]
+            e_phentsize, e_phnum = struct.unpack_from("<HH", so_bytes, 54)
+            for i in range(e_phnum):
+                poff = e_phoff + i * e_phentsize
+                if struct.unpack_from("<I", so_bytes, poff)[0] == 1:  # PT_LOAD
+                    p_offset, p_vaddr = struct.unpack_from("<QQ", so_bytes, poff + 8)
+                    p_align = struct.unpack_from("<Q", so_bytes, poff + 48)[0]
+                    if p_align < 0x4000 or ((p_vaddr - p_offset) & 0x3fff) != 0:
+                        sys.exit("[verify] FAIL %s PT_LOAD segment %d is not 16 KB aligned (p_align=0x%x)" % (so_name, i, p_align))
+    agy_box = z.read("assets/env/overlay/bin/agy-box")
+    e_phoff = struct.unpack_from("<Q", agy_box, 32)[0]
+    e_phentsize, e_phnum = struct.unpack_from("<HH", agy_box, 54)
+    for i in range(e_phnum):
+        poff = e_phoff + i * e_phentsize
+        if struct.unpack_from("<I", agy_box, poff)[0] == 1:
+            p_offset, p_vaddr = struct.unpack_from("<QQ", agy_box, poff + 8)
+            p_align = struct.unpack_from("<Q", agy_box, poff + 48)[0]
+            if p_align < 0x4000 or ((p_vaddr - p_offset) & 0x3fff) != 0:
+                sys.exit("[verify] FAIL agy-box PT_LOAD segment %d is not 16 KB aligned (p_align=0x%x)" % (i, p_align))
+    print("[verify] lib/arm64-v8a/{libzstd.so,libqw_bootstrap.so} + agy-box ELF64 AArch64 + ZIP_STORED + 16 KB PT_LOAD ok")
 
     # 2. Verify bootstrap.tar.zst ZIP_STORED + Zstd magic & stream integrity
     binfo = z.getinfo("assets/env/bootstrap/bootstrap.tar.zst")
